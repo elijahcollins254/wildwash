@@ -10,7 +10,10 @@ import RouteGuard from "@/components/RouteGuard";
 import OrderStaffDetailsViewer from "@/components/OrderStaffDetailsViewer";
 import Modal from "@/components/ui/Modal";
 import { addToCart } from "@/redux/features/cartSlice";
-import { Eye, ArrowLeft, Loader2, AlertCircle, Send, RefreshCw } from "lucide-react";
+import { Eye, ArrowLeft, Loader2, AlertCircle, Send, RefreshCw, MapPin } from "lucide-react";
+import dynamic from "next/dynamic";
+
+const PickupMap = dynamic(() => import("@/components/PickupMap"), { ssr: false });
 
 interface OrderDetail {
   id?: number;
@@ -26,6 +29,8 @@ interface OrderDetail {
   weight_kg?: number;
   package?: string;
   pickup_address?: string;
+  pickup_latitude?: number | string | null;
+  pickup_longitude?: number | string | null;
   dropoff_address?: string;
   estimated_delivery?: string;
   is_paid?: boolean;
@@ -147,6 +152,29 @@ export default function AdminOrderDetailPage() {
     }
     return 'Not assigned';
   };
+
+  const rawPickupLatitude = order.pickup_latitude
+    ?? order.raw?.pickup_latitude
+    ?? order.user?.pickup_latitude
+    ?? order.raw?.user?.pickup_latitude;
+  const rawPickupLongitude = order.pickup_longitude
+    ?? order.raw?.pickup_longitude
+    ?? order.user?.pickup_longitude
+    ?? order.raw?.user?.pickup_longitude;
+  const pickupLatitude = Number(rawPickupLatitude);
+  const pickupLongitude = Number(rawPickupLongitude);
+  const hasPickupCoordinates = rawPickupLatitude != null
+    && rawPickupLongitude != null
+    && Number.isFinite(pickupLatitude)
+    && Number.isFinite(pickupLongitude)
+    && pickupLatitude >= -90
+    && pickupLatitude <= 90
+    && pickupLongitude >= -180
+    && pickupLongitude <= 180;
+  const pickupPosition: [number, number] = [pickupLatitude, pickupLongitude];
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    hasPickupCoordinates ? `${pickupLatitude},${pickupLongitude}` : order.pickup_address || '',
+  )}`;
 
   const handleInitiatePayment = async () => {
     if (!order?.code) {
@@ -405,6 +433,46 @@ export default function AdminOrderDetailPage() {
               </div>
             </div>
           </div>
+
+          {/* Customer's saved pickup location */}
+          <section className="rounded-2xl bg-white/80 dark:bg-slate-900/50 backdrop-blur-sm p-6 shadow-lg shadow-slate-200/20 dark:shadow-slate-900/30 border border-slate-200/50 dark:border-slate-700/50 mb-6">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  <MapPin className="h-5 w-5 text-red-600" />
+                  Pickup Location
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                  {order.pickup_address || 'Pickup address unavailable'}
+                </p>
+              </div>
+              {(hasPickupCoordinates || order.pickup_address) && (
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm font-semibold text-red-600 hover:text-red-700 dark:text-red-400"
+                >
+                  Open in Google Maps
+                </a>
+              )}
+            </div>
+            {hasPickupCoordinates ? (
+              <PickupMap
+                position={pickupPosition}
+                hasPin
+                interactive={false}
+                showCurrentLocation={false}
+                markerTitle={`Order ${order.code || ''} pickup location`}
+                compact
+                onChange={() => undefined}
+              />
+            ) : (
+              <div className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
+                No saved map pin is available for this order.
+              </div>
+            )}
+          </section>
 
           {/* Order Items */}
           {order.order_items && order.order_items.length > 0 && (
