@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Phone,
   Plus,
   RotateCcw,
   X,
@@ -19,6 +20,7 @@ type ScheduledOrder = {
   id: number;
   title: string;
   customer: string;
+  phone: string;
   reference: string;
   date: string;
   time: string;
@@ -48,6 +50,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.id === 'number' &&
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
+    typeof order.phone === 'string' &&
     typeof order.reference === 'string' &&
     typeof order.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(order.date) &&
@@ -81,6 +84,7 @@ function ScheduleCalendar() {
   const [form, setForm] = useState({
     title: '',
     customer: '',
+    phone: '',
     reference: '',
     date: '',
     time: '09:00',
@@ -188,6 +192,7 @@ function ScheduleCalendar() {
         ...current,
         title: '',
         customer: '',
+        phone: '',
         reference: '',
         date: created.date,
       }));
@@ -354,6 +359,19 @@ function ScheduleCalendar() {
                 />
               </label>
               <label>
+                <span className="mb-1.5 block text-sm font-medium">Phone</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={20}
+                  value={form.phone}
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                  placeholder="e.g. +254 712 345 678"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                />
+              </label>
+              <label>
                 <span className="mb-1.5 block text-sm font-medium">Order reference</span>
                 <input
                   maxLength={40}
@@ -458,7 +476,8 @@ function ScheduleCalendar() {
                 const isCurrentMonth = visibleMonth?.getMonth() === date.getMonth();
                 const isSelected = selectedDate === dateKey;
                 const isToday = toDateKey(new Date()) === dateKey;
-                const count = orders.filter((order) => order.date === dateKey && !order.completed).length;
+                const dayOrders = orders.filter((order) => order.date === dateKey);
+                const count = dayOrders.filter((order) => !order.completed).length;
                 return (
                   <button
                     type="button"
@@ -469,21 +488,31 @@ function ScheduleCalendar() {
                         setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1));
                       }
                     }}
-                    aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${count ? `, ${count} scheduled` : ''}`}
+                    aria-label={`${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}${count ? `, ${count} scheduled` : ''}${dayOrders.length ? `: ${dayOrders.map((order) => order.title).join(', ')}` : ''}`}
                     aria-pressed={isSelected}
-                    className={`relative flex min-h-16 flex-col items-center border-b border-r border-slate-100 p-2 text-sm transition hover:bg-red-50 dark:border-slate-800 dark:hover:bg-red-950/30 sm:min-h-24 sm:items-start sm:p-3 ${
+                    className={`relative flex min-h-20 flex-col items-center border-b border-r border-slate-100 p-1 text-sm transition hover:bg-red-50 dark:border-slate-800 dark:hover:bg-red-950/30 sm:min-h-24 sm:items-start sm:p-3 ${
                       isSelected ? 'bg-red-50 dark:bg-red-950/30' : 'bg-white dark:bg-slate-900'
                     } ${!isCurrentMonth ? 'text-slate-300 dark:text-slate-700' : 'text-slate-700 dark:text-slate-200'}`}
                   >
                     <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm ${isToday ? 'bg-red-600 font-bold text-white' : ''} ${isSelected && !isToday ? 'font-bold text-red-600 dark:text-red-400' : ''}`}>
                       {date.getDate()}
                     </span>
-                    {count > 0 && (
-                      <span className="mt-1 hidden max-w-full truncate rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950 dark:text-red-300 sm:block">
-                        {count} {count === 1 ? 'order' : 'orders'}
+                    {dayOrders.slice(0, 2).map((order, index) => (
+                      <span
+                        key={order.id}
+                        title={order.title}
+                        className={`mt-1 w-full min-w-0 truncate rounded px-1 text-left text-[9px] leading-4 sm:text-[10px] ${
+                          order.completed
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                        } ${index === 1 ? 'hidden sm:block' : ''}`}
+                      >
+                        {order.title}
                       </span>
+                    ))}
+                    {dayOrders.length > 2 && (
+                      <span className="hidden text-[9px] text-slate-500 sm:block">+{dayOrders.length - 2} more</span>
                     )}
-                    {count > 0 && <span className="mt-1 h-1.5 w-1.5 rounded-full bg-red-500 sm:hidden" />}
                   </button>
                 );
               })}
@@ -591,6 +620,16 @@ function ScheduleCalendar() {
                                 {order.time}
                               </span>
                               {order.customer && <span>{order.customer}</span>}
+                              {order.phone && (
+                                <a
+                                  href={`tel:${order.phone.replace(/[^\d+]/g, '')}`}
+                                  aria-label={`Call ${order.customer || 'customer'} at ${order.phone}`}
+                                  className="inline-flex items-center gap-1 font-semibold text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                                >
+                                  <Phone className="h-3.5 w-3.5" />
+                                  {order.phone}
+                                </a>
+                              )}
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
                           </div>
