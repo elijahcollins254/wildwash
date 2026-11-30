@@ -21,6 +21,7 @@ type Order = {
   userName?: string;
   userEmail?: string;
   userPhone?: string;
+  serviceLocation?: string;
   serviceName?: string;
   address?: string;
   pickupAddress?: string;
@@ -155,11 +156,12 @@ export default function OrderDetailsPage() {
           order_type: found.order_type,
           createdAt: found.created_at ?? found.createdAt ?? undefined,
           user: found.user ?? undefined,
-          userName: found.user?.first_name && found.user?.last_name 
+          userName: found.customer_name ?? (found.user?.first_name && found.user?.last_name
             ? `${found.user.first_name} ${found.user.last_name}`
-            : found.user?.username ?? undefined,
+            : found.user?.username ?? undefined),
           userEmail: found.user?.email ?? undefined,
-          userPhone: found.user?.phone ?? found.user?.phone_number ?? pickupPhone ?? undefined,
+          userPhone: found.customer_phone ?? found.user?.phone ?? found.user?.phone_number ?? pickupPhone ?? undefined,
+          serviceLocation: found.service_location ?? undefined,
           address: found.address ?? [...new Set([cleanPickup, cleanDropoff].filter(Boolean))].join(' / '),
           serviceName: found.service_name ?? (found.service && typeof found.service === "object" ? found.service.name : undefined),
           pickupAddress: cleanPickup ?? undefined,
@@ -269,9 +271,15 @@ export default function OrderDetailsPage() {
                   </dd>
                 </div>
                 <div className="col-span-2">
-                  <dt className="text-xs text-slate-500 dark:text-slate-400">Address</dt>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Customer location / address</dt>
                   <dd className="mt-1 break-words font-medium">{order.address || order.pickupAddress || order.dropoffAddress || '—'}</dd>
                 </div>
+                {order.serviceLocation && (
+                  <div className="col-span-2">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Service location</dt>
+                    <dd className="mt-1 font-medium">{order.serviceLocation}</dd>
+                  </div>
+                )}
                 {order.userName && (
                   <div>
                     <dt className="text-xs text-slate-500 dark:text-slate-400">Customer</dt>
