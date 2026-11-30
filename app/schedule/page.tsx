@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Pencil,
   Phone,
   Plus,
   RotateCcw,
@@ -76,6 +77,7 @@ function ScheduleCalendar() {
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [showForm, setShowForm] = useState(false);
+  const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [postponingId, setPostponingId] = useState<number | null>(null);
   const [postponeDate, setPostponeDate] = useState('');
   const [scheduleLoading, setScheduleLoading] = useState(true);
@@ -123,7 +125,10 @@ function ScheduleCalendar() {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) setShowForm(false);
+      if (event.key === 'Escape' && !saving) {
+        setShowForm(false);
+        setEditingOrderId(null);
+      }
     };
     const focusTimer = window.setTimeout(() => {
       document.getElementById('scheduled-order-title')?.focus();
@@ -172,6 +177,34 @@ function ScheduleCalendar() {
     setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + amount, 1));
   }
 
+  function openNewOrderForm(date = selectedDate || toDateKey(new Date())) {
+    setEditingOrderId(null);
+    setForm({
+      title: '',
+      customer: '',
+      phone: '',
+      reference: '',
+      date,
+      time: '09:00',
+    });
+    setError('');
+    setShowForm(true);
+  }
+
+  function openEditOrderForm(order: ScheduledOrder) {
+    setEditingOrderId(order.id);
+    setForm({
+      title: order.title,
+      customer: order.customer,
+      phone: order.phone,
+      reference: order.reference,
+      date: order.date,
+      time: order.time,
+    });
+    setError('');
+    setShowForm(true);
+  }
+
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (scheduleLoading || saving) return;
@@ -179,26 +212,37 @@ function ScheduleCalendar() {
     setSaving(true);
     setError('');
     try {
-      const created = normalizeScheduledOrder(await client.post('/orders/scheduled/', {
+      const payload = {
         ...form,
         title: form.title.trim(),
         customer: form.customer.trim(),
+        phone: form.phone.trim(),
         reference: form.reference.trim(),
-      }));
-      setOrders((current) => [...current, created]);
-      setSelectedDate(created.date);
-      setVisibleMonth(fromDateKey(created.date));
+      };
+      const saved = normalizeScheduledOrder(
+        editingOrderId === null
+          ? await client.post('/orders/scheduled/', payload)
+          : await client.patch(`/orders/scheduled/${editingOrderId}/`, payload),
+      );
+      setOrders((current) =>
+        editingOrderId === null
+          ? [...current, saved]
+          : current.map((entry) => (entry.id === saved.id ? saved : entry)),
+      );
+      setSelectedDate(saved.date);
+      setVisibleMonth(fromDateKey(saved.date));
       setForm((current) => ({
         ...current,
         title: '',
         customer: '',
         phone: '',
         reference: '',
-        date: created.date,
+        date: saved.date,
       }));
+      setEditingOrderId(null);
       setShowForm(false);
     } catch (saveError) {
-      console.error('Unable to create scheduled order.', saveError);
+      console.error('Unable to save scheduled order.', saveError);
       setError(saveError instanceof Error ? saveError.message : 'Unable to save the scheduled order.');
     } finally {
       setSaving(false);
@@ -260,10 +304,7 @@ function ScheduleCalendar() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setForm((current) => ({ ...current, date: selectedDate || current.date }));
-              setShowForm(true);
-            }}
+            onClick={() => openNewOrderForm()}
             disabled={scheduleLoading || saving}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -297,7 +338,10 @@ function ScheduleCalendar() {
           <div
             className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
             onClick={(event) => {
-              if (event.target === event.currentTarget && !saving) setShowForm(false);
+              if (event.target === event.currentTarget && !saving) {
+                setShowForm(false);
+                setEditingOrderId(null);
+              }
             }}
           >
             <div
@@ -316,14 +360,21 @@ function ScheduleCalendar() {
                   <CalendarPlus className="h-5 w-5" />
                 </span>
                 <div>
-                  <h2 id="scheduled-order-dialog-title" className="font-semibold text-slate-900 dark:text-white">Schedule an order</h2>
-                  <p id="scheduled-order-dialog-description" className="text-sm text-slate-500 dark:text-slate-400">Add the order details and choose a date and time.</p>
+                  <h2 id="scheduled-order-dialog-title" className="font-semibold text-slate-900 dark:text-white">
+                    {editingOrderId === null ? 'Schedule an order' : 'Edit scheduled order'}
+                  </h2>
+                  <p id="scheduled-order-dialog-description" className="text-sm text-slate-500 dark:text-slate-400">
+                    {editingOrderId === null ? 'Add the order details and choose a date and time.' : 'Update the order details below.'}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 aria-label="Close schedule form"
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  setEditingOrderId(null);
+                }}
                 disabled={saving}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
               >
@@ -387,7 +438,7 @@ function ScheduleCalendar() {
                   <input
                     required
                     type="date"
-                    min={toDateKey(new Date())}
+                    min={editingOrderId === null ? toDateKey(new Date()) : undefined}
                     value={form.date}
                     onChange={(event) => setForm({ ...form, date: event.target.value })}
                     className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
@@ -408,15 +459,18 @@ function ScheduleCalendar() {
             <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  setEditingOrderId(null);
+                }}
                 disabled={saving}
                 className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-60">
-                <Plus className="h-4 w-4" />
-                {saving ? 'Saving…' : 'Save order'}
+                {editingOrderId === null ? <Plus className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
+                {saving ? 'Saving…' : editingOrderId === null ? 'Save order' : 'Save changes'}
               </button>
             </div>
           </form>
@@ -530,10 +584,7 @@ function ScheduleCalendar() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setForm((current) => ({ ...current, date: selectedDate }));
-                    setShowForm(true);
-                  }}
+                  onClick={() => openNewOrderForm(selectedDate)}
                   disabled={scheduleLoading || saving}
                   aria-label="Add order to selected day"
                   className="rounded-xl bg-red-50 p-2.5 text-red-600 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950"
@@ -633,16 +684,28 @@ function ScheduleCalendar() {
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleCompleted(order)}
-                            disabled={saving}
-                            aria-label={order.completed ? `Mark ${order.title} as not completed` : `Mark ${order.title} as completed`}
-                            title={order.completed ? 'Mark as scheduled' : 'Mark as completed'}
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${order.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:hover:bg-emerald-950'}`}
-                          >
-                            <Check className="h-4 w-4" />
-                          </button>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditOrderForm(order)}
+                              disabled={saving}
+                              aria-label={`Edit ${order.title}`}
+                              title="Edit event"
+                              className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-red-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-red-950"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleCompleted(order)}
+                              disabled={saving}
+                              aria-label={order.completed ? `Mark ${order.title} as not completed` : `Mark ${order.title} as completed`}
+                              title={order.completed ? 'Mark as scheduled' : 'Mark as completed'}
+                              className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${order.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:hover:bg-emerald-950'}`}
+                            >
+                              <Check className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                         {!order.completed && (
                           <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
