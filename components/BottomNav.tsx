@@ -6,7 +6,7 @@ import { useSelector } from 'react-redux';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import type { RootState } from '@/redux/store';
 import { getStaffType } from '@/lib/staffRoutes';
-import { FiHome, FiShoppingCart, FiFileText, FiUser, FiLogIn } from 'react-icons/fi';
+import { FiHome, FiShoppingCart, FiFileText, FiUser, FiLogIn, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaTruck, FaCloud, FaPlus, FaSmile } from 'react-icons/fa';
 
 export default function BottomNav() {
@@ -34,7 +34,7 @@ export default function BottomNav() {
       return ['home', staffDashboardType, 'profile'];
     }
     if (showCustomerNav) {
-      return ['home', 'cart', 'orders', 'profile'];
+      return ['home', 'cart', 'schedule', 'orders', 'profile'];
     }
     return ['home', 'profile'];
   };
@@ -153,6 +153,21 @@ export default function BottomNav() {
             title="Fumigator Dashboard">
             <FaSmile className="w-6 h-6" />
             <span className="text-xs font-medium">Fumigator</span>
+          </Link>
+        )}
+
+        {/* Schedule */}
+        {navItems.includes('schedule') && (
+          <Link
+            href="/schedule"
+            className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${
+              isActive('/schedule')
+                ? 'text-red-600 dark:text-red-500'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+            title="Schedule">
+            <FiCalendar className="w-6 h-6" />
+            <span className="text-xs font-medium">Schedule</span>
           </Link>
         )}
 

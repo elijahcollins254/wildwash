@@ -3,8 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import Modal from "@/components/ui/Modal";
-import { getLatestActualPrice, getActualPriceStaffInfo, formatActualPrice } from "@/lib/utils/orderPricing";
+import { getLatestActualPrice } from "@/lib/utils/orderPricing";
 
 type StatusPoint = {
   key: string;
@@ -23,6 +22,7 @@ type Order = {
   userEmail?: string;
   userPhone?: string;
   serviceName?: string;
+  address?: string;
   pickupAddress?: string;
   dropoffAddress?: string;
   items: number;
@@ -52,16 +52,6 @@ type Order = {
   };
 };
 
-function getCookie(name: string) {
-  if (typeof document === "undefined") return null;
-  const cookies = document.cookie ? document.cookie.split("; ") : [];
-  for (const c of cookies) {
-    const [k, ...v] = c.split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
-  }
-  return null;
-}
-
 type OrderParams = {
   code: string;
 };
@@ -88,77 +78,11 @@ export default function OrderDetailsPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalTitle, setModalTitle] = useState('');
-  const [modalMessage, setModalMessage] = useState('');
-  const [modalType, setModalType] = useState<'success' | 'error' | 'info' | 'warning'>('error');
-
-  const showModal = (title: string, message: string, type: 'success' | 'error' | 'info' | 'warning' = 'error') => {
-    setModalTitle(title);
-    setModalMessage(message);
-    setModalType(type);
-    setModalOpen(true);
-  };
 
   const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
-  const handleProceedToCheckout = async () => {
-    setCheckoutLoading(true);
-    try {
-      // Fetch latest order data to ensure we use the current actual_price
-      let token = null;
-      if (typeof window !== 'undefined') {
-        const authState = localStorage.getItem('wildwash_auth_state');
-        if (authState) {
-          try {
-            const parsed = JSON.parse(authState);
-            token = parsed.token;
-          } catch (e) {
-            console.error('Error parsing auth state:', e);
-          }
-        }
-      }
-
-      const headers: Record<string, string> = { Accept: "application/json" };
-      if (token) {
-        headers["Authorization"] = `Token ${token}`;
-      }
-
-      // Use the list endpoint with code filter (same as fetchOrder)
-      const response = await fetch(`${API_BASE}/orders?code=${encodeURIComponent(params.code)}`, {
-        method: "GET",
-        credentials: "include",
-        headers,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch order: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      
-      // Handle paginated or list response
-      let latestOrder;
-      if (data.results && Array.isArray(data.results)) {
-        latestOrder = data.results[0];
-      } else if (Array.isArray(data)) {
-        latestOrder = data[0];
-      } else {
-        latestOrder = data;
-      }
-
-      if (!latestOrder) {
-        throw new Error('Order not found');
-      }
-
-      router.push(`/checkout?order_id=${encodeURIComponent(latestOrder.code)}`);
-    } catch (err: any) {
-      console.error('Error preparing checkout:', err);
-      showModal('Error', `Error preparing checkout: ${err?.message || 'Unknown error'}`, 'error');
-    } finally {
-      setCheckoutLoading(false);
-    }
+  const handleProceedToCheckout = () => {
+    router.push(`/checkout?order_id=${encodeURIComponent(order?.code ?? params.code)}`);
   };
 
   useEffect(() => {
@@ -236,6 +160,7 @@ export default function OrderDetailsPage() {
             : found.user?.username ?? undefined,
           userEmail: found.user?.email ?? undefined,
           userPhone: found.user?.phone ?? found.user?.phone_number ?? pickupPhone ?? undefined,
+          address: found.address ?? [...new Set([cleanPickup, cleanDropoff].filter(Boolean))].join(' / '),
           serviceName: found.service_name ?? (found.service && typeof found.service === "object" ? found.service.name : undefined),
           pickupAddress: cleanPickup ?? undefined,
           dropoffAddress: cleanDropoff ?? undefined,
@@ -249,7 +174,9 @@ export default function OrderDetailsPage() {
           })(),
           price: estimatedPrice,
           priceDisplay: found.price_display ?? null,
-          actual_price: actualPriceNum ? String(actualPriceNum) : null,
+          actual_price: actualPriceNum != null
+            ? String(actualPriceNum)
+            : found.actual_price != null ? String(found.actual_price) : null,
           status: mapStatus(found.status ?? found.status_code ?? ""),
           eta: found.estimated_delivery ? new Date(found.estimated_delivery).toLocaleString() : undefined,
           deliveredAt: found.delivered_at ? new Date(found.delivered_at).toLocaleString() : undefined,
@@ -275,300 +202,148 @@ export default function OrderDetailsPage() {
   }, [params.code, API_BASE]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] dark:from-[#071025] dark:via-[#041022] dark:to-[#011018] text-slate-900 dark:text-slate-100 py-12">
-      <div className="max-w-4xl mx-auto px-4">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <Link href="/orders" className="text-sm text-red-600 hover:underline">← Back to orders</Link>
-            <h1 className="mt-2 text-3xl font-extrabold">Order Details</h1>
-          </div>
-        </div>
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:py-12">
+      <section className="mx-auto max-w-2xl">
+        <Link
+          href={order?.order_type === 'partner' ? '/' : '/orders'}
+          className="text-sm font-medium text-red-600 hover:underline dark:text-red-400"
+        >
+          ← {order?.order_type === 'partner' ? 'Wildwash Home Services' : 'My orders'}
+        </Link>
 
         {loading ? (
-          <div className="rounded-2xl bg-white/80 dark:bg-white/5 p-6 shadow text-sm text-slate-600">Loading order details...</div>
+          <div role="status" className="mt-5 rounded-2xl bg-white p-5 text-sm text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-300">
+            Loading order…
+          </div>
         ) : error ? (
-          <div className="rounded-2xl bg-white/80 dark:bg-white/5 p-6 shadow">
-            <div className="text-red-600 text-sm">{error}</div>
-            <Link href="/orders" className="mt-4 inline-block text-sm text-red-600 hover:underline">Return to orders</Link>
+          <div className="mt-5 rounded-2xl border border-red-200 bg-white p-5 shadow-sm dark:border-red-900 dark:bg-slate-900">
+            <h1 className="text-lg font-bold">Order unavailable</h1>
+            <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>
+            <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700">
+              Try again
+            </button>
           </div>
         ) : order ? (
-          <div className="rounded-2xl bg-white/80 dark:bg-white/5 p-6 shadow">
-            {/* Order header */}
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="text-sm text-slate-500 dark:text-slate-400">Order Code</div>
-                <div className="font-mono font-semibold text-lg">{order.code}</div>
-                <div className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                  {order.items} items · {order.weightKg ? `${order.weightKg} kg` : ""} · {order.package}
-                </div>
+          <article className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 dark:border-slate-800 sm:p-6">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Order</p>
+                <h1 className="mt-1 break-all font-mono text-lg font-bold">{order.code}</h1>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{order.serviceName ?? order.package}</p>
               </div>
+              <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                {order.status}
+              </span>
+            </header>
 
-              <div className="text-right">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Status</div>
-                <div className="font-semibold text-red-600">{order.status}</div>
-                {order.is_paid && (
-                  <div className="mt-2 inline-block px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-full text-xs font-semibold">
-                    ✓ {order.payment_method === 'bnpl' ? 'Financed' : 'Paid'}
-                  </div>
-                )}
-                {order.eta && (
-                  <>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-2">ETA</div>
-                    <div className="font-medium">{order.eta}</div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Progress bar */}
-            <div className="mt-6 mb-8">
-              <div className="flex items-center justify-between mb-3">
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Order Progress</div>
-                <div className="text-sm font-medium text-slate-600 dark:text-slate-400">
-                  {calcProgress(order.status)}% complete
-                </div>
-              </div>
-              <div className="h-3 sm:h-4 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    order.status.toLowerCase() === 'cancelled'
-                      ? 'bg-gray-400'
-                      : order.status.toLowerCase() === 'delivered'
-                      ? 'bg-gradient-to-r from-green-400 to-green-600'
-                      : 'bg-gradient-to-r from-red-400 to-red-600 animate-pulse'
-                  }`}
-                  style={{ 
-                    width: `${calcProgress(order.status)}%`,
-                    transitionProperty: 'width, background-color',
-                  }}
-                />
-              </div>
-              <div className={`mt-2 text-sm font-semibold ${
-                order.status.toLowerCase() === 'cancelled'
-                  ? 'text-gray-500'
-                  : order.status.toLowerCase() === 'delivered'
-                  ? 'text-green-600 dark:text-green-400'
-                  : 'text-red-600 dark:text-red-400'
-              }`}>
-                Status: {order.status}
-              </div>
-            </div>
-
-            {order.payment_summary && (
-              <section className="mt-8 rounded-lg border border-rose-200 bg-rose-50/60 p-5 dark:border-rose-900/50 dark:bg-rose-950/20">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 className="font-semibold">Payment Progress</h2>
-                  <span className="text-sm font-semibold text-rose-700 dark:text-rose-300">
-                    {order.payment_summary.paid_percent}% paid
-                  </span>
+            <div className="space-y-5 p-5 sm:p-6">
+              <section aria-label="Order progress">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{calcProgress(order.status)}% complete</span>
+                  {order.eta && <span>ETA {order.eta}</span>}
                 </div>
                 <div
                   role="progressbar"
-                  aria-label="Order payment progress"
-                  aria-valuenow={order.payment_summary.paid_percent}
+                  aria-label="Order progress"
+                  aria-valuenow={calcProgress(order.status)}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                  className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
                 >
-                  <div className="h-full rounded-full bg-rose-400 transition-all" style={{ width: `${order.payment_summary.paid_percent}%` }} />
+                  <div
+                    className={`h-full rounded-full transition-all ${order.status.toLowerCase() === 'cancelled' ? 'bg-slate-400' : 'bg-red-500'}`}
+                    style={{ width: `${calcProgress(order.status)}%` }}
+                  />
                 </div>
-                <div className="mt-4 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-                  <div>
-                    <div className="text-slate-500 dark:text-slate-400">{order.payment_summary.price_finalized ? 'Final total' : 'Estimated total'}</div>
-                    <div className="font-semibold">KES {order.payment_summary.final_total?.toLocaleString() ?? 'Pending'}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 dark:text-slate-400">Paid so far</div>
-                    <div className="font-semibold">KES {order.payment_summary.paid_amount.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 dark:text-slate-400">Remaining</div>
-                    <div className="font-semibold">KES {order.payment_summary.remaining_amount.toLocaleString()}</div>
-                  </div>
-                </div>
-                {order.payment_summary.overpaid_amount > 0 && (
-                  <p className="mt-3 text-sm font-semibold text-rose-800 dark:text-rose-200">
-                    Overpaid by KES {order.payment_summary.overpaid_amount.toLocaleString()}
-                  </p>
-                )}
-                {!order.payment_summary.price_finalized && (
-                  <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">The estimate may change when staff records the final price.</p>
-                )}
               </section>
-            )}
 
-            {/* Details grid */}
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div>
-                <h3 className="font-semibold mb-4">Order Information</h3>
-                <div className="space-y-4">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Created</div>
-                    <div className="mt-1 font-medium">{order.createdAt ? new Date(order.createdAt).toLocaleString() : "—"}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Service</div>
-                    <div className="mt-1 font-medium">{order.serviceName ?? order.package}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Price</div>
-                    <div className="mt-1 font-medium">
-                      {order.actual_price ? (
-                        <>
-                          <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                            {typeof order.actual_price === 'string' && order.actual_price.includes('KSh') 
-                              ? order.actual_price 
-                              : `KSh ${Number(order.actual_price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            Est: {order.price || "—"}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-red-500 font-bold">Not Set</div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            Est: {order.price || "—"}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Payment Status</div>
-                    <div className="mt-1 font-medium">
-                      {order.is_paid ? (
-                        <span className="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded text-sm font-semibold">
-                          ✓ {order.payment_method === 'bnpl' ? 'Financed' : 'Paid'}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-1 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 rounded text-sm font-semibold">
-                          Pending Payment
-                        </span>
-                      )}
-                    </div>
-                  </div>
+              <dl className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Items</dt>
+                  <dd className="mt-1 font-medium">{order.items}{order.weightKg ? ` · ${order.weightKg} kg` : ''}</dd>
                 </div>
-              </div>
+                <div>
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Payment</dt>
+                  <dd className={`mt-1 font-semibold ${order.is_paid ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                    {order.is_paid ? (order.payment_method === 'bnpl' ? 'Financed' : 'Paid') : 'Pending'}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-xs text-slate-500 dark:text-slate-400">Address</dt>
+                  <dd className="mt-1 break-words font-medium">{order.address || order.pickupAddress || order.dropoffAddress || '—'}</dd>
+                </div>
+                {order.userName && (
+                  <div>
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Customer</dt>
+                    <dd className="mt-1 font-medium">{order.userName}</dd>
+                  </div>
+                )}
+                {order.userPhone && (
+                  <div>
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">Phone</dt>
+                    <dd className="mt-1 font-medium">
+                      <a href={`tel:${order.userPhone}`} className="text-red-600 hover:underline dark:text-red-400">{order.userPhone}</a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
 
-              <div>
-                <h3 className="font-semibold mb-4">Customer Information</h3>
-                <div className="space-y-4">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Customer Name</div>
-                    <div className="mt-1 font-medium">{order.userName ?? "—"}</div>
+              {order.payment_summary && (
+                <section className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <h2 className="font-semibold">{order.payment_summary.price_finalized ? 'Final total' : 'Estimated total'}</h2>
+                    <span className="font-bold">KES {order.payment_summary.final_total?.toLocaleString() ?? 'Pending'}</span>
                   </div>
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Phone</div>
-                    <div className="mt-1 font-medium">
-                      {order.userPhone ? (
-                        <a href={`tel:${order.userPhone}`} className="text-red-600 hover:underline">
-                          {order.userPhone}
-                        </a>
-                      ) : (
-                        "—"
-                      )}
-                    </div>
+                  <div className="mt-2 flex justify-between text-xs text-slate-600 dark:text-slate-300">
+                    <span>Paid KES {order.payment_summary.paid_amount.toLocaleString()}</span>
+                    <span>Remaining KES {order.payment_summary.remaining_amount.toLocaleString()}</span>
                   </div>
-                </div>
+                  {!order.payment_summary.price_finalized && (
+                    <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">The final price may change after staff review.</p>
+                  )}
+                </section>
+              )}
+
+              {order.statusLog && order.statusLog.length > 0 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-semibold">Order updates</summary>
+                  <ol className="mt-3 space-y-3 border-l border-slate-200 pl-4 dark:border-slate-700">
+                    {order.statusLog.map((point) => (
+                      <li key={point.key}>
+                        <div className="font-medium">{point.label}</div>
+                        {point.timestamp && <time className="text-xs text-slate-500">{point.timestamp}</time>}
+                        {point.subtitle && <p className="text-xs text-slate-600 dark:text-slate-300">{point.subtitle}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+
+              <div className="flex flex-col gap-2 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row">
+                {!order.is_paid && (order.payment_summary?.payable_amount ?? 1) > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleProceedToCheckout}
+                    className="min-h-11 flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                  >
+                    Proceed to checkout
+                  </button>
+                )}
+                {((order.order_type === 'partner' && order.is_paid) ||
+                  (order.order_type !== 'partner' && order.status.toLowerCase() === 'delivered')) && (
+                  <Link
+                    href={`/orders/${encodeURIComponent(order.code)}/rating`}
+                    className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-red-600 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                  >
+                    Rate this service
+                  </Link>
+                )}
               </div>
             </div>
-
-            {/* Delivery Information */}
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
-              <div>
-                <h3 className="font-semibold mb-4">Pickup Information</h3>
-                <div className="space-y-4">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Pickup Address</div>
-                    <div className="mt-1 font-medium">{order.pickupAddress ?? "—"}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="font-semibold mb-4">Delivery Information</h3>
-                <div className="space-y-4">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Dropoff Address</div>
-                    <div className="mt-1 font-medium">{order.dropoffAddress ?? "—"}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Rider</div>
-                    <div className="mt-1 font-medium">
-                      {order.rider ? (
-                        <div className="flex items-center justify-between">
-                          <span>{order.rider.name}</span>
-                          {order.rider.phone && (
-                            <a href={`tel:${order.rider.phone}`} className="text-red-600 hover:underline">
-                              {order.rider.phone}
-                            </a>
-                          )}
-                        </div>
-                      ) : (
-                        "—"
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="mt-6">
-              {order.order_type !== 'partner' && !order.is_paid && (order.payment_summary?.payable_amount ?? 1) > 0 && (
-                <button
-                  onClick={handleProceedToCheckout}
-                  disabled={checkoutLoading}
-                  className="inline-block px-6 py-3 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 disabled:bg-red-400 disabled:cursor-not-allowed transition-all duration-300 transform hover:scale-105 active:scale-95"
-                >
-                  {checkoutLoading ? "Preparing checkout..." : "Proceed to Checkout"}
-                </button>
-              )}
-              {!order.is_paid && order.payment_summary?.payable_amount === 0 && !order.payment_summary.price_finalized && (
-                <p className="text-sm text-slate-600 dark:text-slate-300">The estimate is covered. The final price is pending staff confirmation.</p>
-              )}
-              {((order.order_type === 'partner' && order.is_paid) ||
-                (order.order_type !== 'partner' && order.status.toLowerCase() === "delivered")) && (
-                <Link
-                  href={`/orders/${encodeURIComponent(order.code)}/rating`}
-                  className="ml-0 mt-3 inline-block rounded-lg border border-red-700 px-5 py-3 font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-400 dark:text-red-400 dark:hover:bg-red-950/30 sm:ml-3 sm:mt-0"
-                >
-                  Rate this order
-                </Link>
-              )}
-            </div>
-
-            {/* Status timeline */}
-            {order.statusLog && order.statusLog.length > 0 && (
-              <div className="mt-8 border-t dark:border-slate-700 pt-8">
-                <h3 className="font-semibold mb-4">Order Timeline</h3>
-                <ol className="relative border-l border-slate-200 dark:border-slate-700 space-y-6">
-                  {order.statusLog.map((s) => (
-                    <li key={s.key} className="ml-4">
-                      <div className="absolute w-3 h-3 bg-slate-200 dark:bg-slate-700 rounded-full mt-1.5 -left-1.5 border border-white dark:border-slate-800" />
-                      <div className="flex items-baseline gap-2">
-                        <div className="font-medium">{s.label}</div>
-                        <time className="text-xs text-slate-500 dark:text-slate-400">{s.timestamp ?? "—"}</time>
-                      </div>
-                      {s.subtitle && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{s.subtitle}</p>}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-          </div>
+          </article>
         ) : null}
-      </div>
-      
-      <Modal
-        isOpen={modalOpen}
-        title={modalTitle}
-        message={modalMessage}
-        type={modalType}
-        onClose={() => setModalOpen(false)}
-      />
-    </div>
+      </section>
+    </main>
   );
 }
 
@@ -579,11 +354,24 @@ function calcProgress(status?: string) {
   const progressMap: Record<string, number> = {
     requested: 10,
     received: 10,
+    pending_assignment: 10,
+    'pending rider assignment': 10,
+    assigned_pickup: 20,
+    'pickup assigned': 20,
     picked: 30,
+    'picked up': 30,
     washing: 50,
     in_progress: 60,
+    'in progress': 60,
     drying: 70,
+    washed: 72,
+    folded: 78,
     ready: 90,
+    'ready for delivery': 90,
+    pending_delivery: 90,
+    'awaiting delivery': 90,
+    assigned_delivery: 95,
+    'out for delivery': 95,
     delivered: 100,
     cancelled: 0
   };
@@ -594,13 +382,17 @@ function calcProgress(status?: string) {
 function mapStatus(s: string): string {
   const map: Record<string, string> = {
     requested: "Received",
+    pending_assignment: "Pending Rider Assignment",
+    assigned_pickup: "Pickup Assigned",
     picked: "Washing",
     in_progress: "Drying",
     washed: "Drying",
-    ready: "Ready",
+    folded: "Folded",
+    ready: "Ready for Delivery",
+    pending_delivery: "Awaiting Delivery",
+    assigned_delivery: "Out for Delivery",
     delivered: "Delivered",
     cancelled: "Cancelled",
-    pending_assignment: "Pending Rider Assignment",
   };
   return map[s] || s || "Received";
 }

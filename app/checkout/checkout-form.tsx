@@ -57,6 +57,7 @@ export default function CheckoutForm() {
   const [loadingUserData, setLoadingUserData] = useState(true);
   const [profileIncomplete, setProfileIncomplete] = useState(false);
   const [paymentSummary, setPaymentSummary] = useState<PaymentSummary | null>(null);
+  const [guestPartnerOrder, setGuestPartnerOrder] = useState(false);
   const checkoutEventOrder = useRef<string | null>(null);
 
   useEffect(() => {
@@ -129,11 +130,27 @@ export default function CheckoutForm() {
         const apiBase = process.env.NEXT_PUBLIC_API_BASE;
         if (!apiBase) return;
 
-        const response = await axios.get<any>(`${apiBase}/orders?code=${encodeURIComponent(orderId)}`, {
-          headers: { ...(token && { 'Authorization': `Token ${token}` }) },
-        });
-        const orders = response.data?.results || response.data;
-        const summary = Array.isArray(orders) ? orders[0]?.payment_summary : orders?.payment_summary;
+        let orderData: any;
+        try {
+          const response = await axios.get<any>(
+            `${apiBase}/orders/${encodeURIComponent(orderId)}/track/`,
+          );
+          if (response.data?.order_type === 'partner') {
+            setGuestPartnerOrder(!token);
+            orderData = response.data;
+          }
+        } catch {
+          orderData = undefined;
+        }
+
+        if (!orderData) {
+          const response = await axios.get<any>(`${apiBase}/orders?code=${encodeURIComponent(orderId)}`, {
+            headers: { ...(token && { 'Authorization': `Token ${token}` }) },
+          });
+          const orders = response.data?.results || response.data;
+          orderData = Array.isArray(orders) ? orders[0] : orders;
+        }
+        const summary = orderData?.payment_summary;
         if (!summary) return;
 
         setPaymentSummary(summary);
@@ -147,6 +164,7 @@ export default function CheckoutForm() {
     };
     
     const fetchUserData = async () => {
+      const orderId = searchParams.get('order_id');
       try {
         let token = null;
         if (typeof window !== 'undefined') {
@@ -159,6 +177,11 @@ export default function CheckoutForm() {
               console.error('Error parsing auth state:', e);
             }
           }
+        }
+
+        if (!token) {
+          setFormData(prev => ({ ...prev, order_id: orderId || prev.order_id }));
+          return;
         }
 
         const apiBase = process.env.NEXT_PUBLIC_API_BASE;
@@ -613,6 +636,11 @@ export default function CheckoutForm() {
                 disabled={loading}
               />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Format: 254712345678 or 0712345678</p>
+              {guestPartnerOrder && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Use the phone number registered for this order.
+                </p>
+              )}
             </div>
           )}
 
@@ -662,7 +690,7 @@ export default function CheckoutForm() {
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-3">
               Payment Method
             </p>
-            <div className="grid grid-cols-4 gap-2">
+            <div className={`grid ${guestPartnerOrder ? 'grid-cols-1' : 'grid-cols-4'} gap-2`}>
               {/* M-PESA */}
               <button
                 type="button"
@@ -677,8 +705,7 @@ export default function CheckoutForm() {
                 <span className="text-xs font-medium text-slate-900 dark:text-slate-100">M-PESA</span>
               </button>
 
-              {/* BNPL */}
-              <button
+              {!guestPartnerOrder && <button
                 type="button"
                 onClick={() => handlePaymentMethodChange('bnpl')}
                 className={`p-2 rounded border-2 transition-all flex flex-col items-center gap-1 text-center ${
@@ -689,10 +716,10 @@ export default function CheckoutForm() {
               >
                 <CreditCard className="w-4 h-4 text-blue-600" />
                 <span className="text-xs font-medium text-slate-900 dark:text-slate-100">BNPL</span>
-              </button>
+              </button>}
 
               {/* Trade In */}
-              <button
+              {!guestPartnerOrder && <button
                 type="button"
                 onClick={() => handlePaymentMethodChange('tradein')}
                 className={`p-2 rounded border-2 transition-all flex flex-col items-center gap-1 text-center ${
@@ -703,10 +730,10 @@ export default function CheckoutForm() {
               >
                 <Recycle className="w-4 h-4 text-purple-600" />
                 <span className="text-xs font-medium text-slate-900 dark:text-slate-100">Trade In</span>
-              </button>
+              </button>}
 
               {/* Gift/Friend */}
-              <button
+              {!guestPartnerOrder && <button
                 type="button"
                 onClick={() => handlePaymentMethodChange('gift')}
                 className={`p-2 rounded border-2 transition-all flex flex-col items-center gap-1 text-center ${
@@ -717,7 +744,7 @@ export default function CheckoutForm() {
               >
                 <Gift className="w-4 h-4 text-pink-600" />
                 <span className="text-xs font-medium text-slate-900 dark:text-slate-100">Gift</span>
-              </button>
+              </button>}
             </div>
           </div>
 

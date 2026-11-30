@@ -10,7 +10,7 @@ import type { RootState } from '@/redux/store';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import { useRiderOrderNotifications } from '@/lib/hooks/useRiderOrderNotifications';
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
-import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut } from 'react-icons/fi';
+import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaCloud, FaFolder, FaPlus, FaSmile, FaTruck, FaMoneyBillWave } from 'react-icons/fa';
 
 export default function NavBar() {
@@ -175,6 +175,13 @@ export default function NavBar() {
                 <FiFileText className="w-6 h-6" />
               </Link>
             )}
+
+            <Link
+              href="/schedule"
+              className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+              title="Order schedule">
+              <FiCalendar className="w-6 h-6" />
+            </Link>
 
             {/* Rider Orders Notification Dot */}
             {isRider && isAuthenticated && (
@@ -345,6 +352,15 @@ export default function NavBar() {
           ref={appsDropdownRef}
           className="fixed top-16 left-4 z-40 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 w-96 border border-slate-200 dark:border-slate-700">
           <div className="grid grid-cols-3 gap-3">
+            {/* Order Schedule */}
+            <Link
+              href="/schedule"
+              className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-red-50 to-orange-100 dark:from-red-900/30 dark:to-orange-800/30 hover:from-red-100 hover:to-orange-200 dark:hover:from-red-900/50 dark:hover:to-orange-800/50 transition-colors group"
+              onClick={() => setAppsOpen(false)}>
+              <FiCalendar className="w-8 h-8 text-red-600 dark:text-red-400 mb-2 group-hover:scale-110 transition-transform" />
+              <span className="text-xs font-medium text-center">Schedule</span>
+            </Link>
+
             {/* Offers */}
             <Link
               href="/offers"
