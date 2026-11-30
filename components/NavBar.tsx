@@ -12,6 +12,7 @@ import { useRiderOrderNotifications } from '@/lib/hooks/useRiderOrderNotificatio
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
 import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaCloud, FaFolder, FaPlus, FaSmile, FaTruck, FaMoneyBillWave } from 'react-icons/fa';
+import { Handshake } from 'lucide-react';
 
 export default function NavBar() {
   const router = useRouter();
@@ -140,6 +141,11 @@ export default function NavBar() {
               href="/invest"
               className="text-xs px-2.5 xl:px-3 py-1.5 rounded-full bg-red-600 text-white hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300 font-medium transition-colors whitespace-nowrap">
               Invest
+            </Link>
+            <Link
+              href="/partner"
+              className="text-xs px-2.5 xl:px-3 py-1.5 rounded-full bg-red-600 text-white hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300 font-medium transition-colors whitespace-nowrap">
+              Partner
             </Link>
             {isAuthenticated && (
               <>
@@ -400,6 +406,15 @@ export default function NavBar() {
               onClick={() => setAppsOpen(false)}>
               <FaMoneyBillWave className="w-8 h-8 text-orange-600 dark:text-orange-400 mb-2 group-hover:scale-110 transition-transform" />
               <span className="text-xs font-medium text-center">Invest</span>
+            </Link>
+
+            {/* Partner onboarding */}
+            <Link
+              href="/partner"
+              className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-teal-50 to-cyan-100 dark:from-teal-900/30 dark:to-cyan-800/30 hover:from-teal-100 hover:to-cyan-200 dark:hover:from-teal-900/50 dark:hover:to-cyan-800/50 transition-colors group"
+              onClick={() => setAppsOpen(false)}>
+              <Handshake className="w-8 h-8 text-teal-600 dark:text-teal-400 mb-2 group-hover:scale-110 transition-transform" />
+              <span className="text-xs font-medium text-center">Partner</span>
             </Link>
 
             {/* BNPL - only for authenticated users */}

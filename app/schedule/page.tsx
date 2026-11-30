@@ -289,30 +289,6 @@ function ScheduleCalendar() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 dark:bg-slate-950 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
-        <header className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-600 dark:text-red-400">
-              <CalendarDays className="h-4 w-4" />
-              ADMIN SCHEDULE
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-              Order calendar
-            </h1>
-            <p className="mt-2 text-slate-600 dark:text-slate-400">
-              Coordinate upcoming orders, postpone when plans change, and track completed work.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openNewOrderForm()}
-            disabled={scheduleLoading || saving}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-5 w-5" />
-            Add scheduled order
-          </button>
-        </header>
-
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <p className="text-sm text-slate-500 dark:text-slate-400">Scheduled orders</p>
