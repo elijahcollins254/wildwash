@@ -27,7 +27,11 @@ type ScheduledOrder = {
   date: string;
   time: string;
   completed: boolean;
+  automatic_reminder_enabled: boolean;
+  reminder_message: string;
   reminder_sent_at: string | null;
+  automatic_reminder_sent_at: string | null;
+  automatic_reminder_last_error: string;
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -59,9 +63,16 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     /^\d{4}-\d{2}-\d{2}$/.test(order.date) &&
     typeof order.time === 'string' &&
     typeof order.completed === 'boolean' &&
+    typeof order.automatic_reminder_enabled === 'boolean' &&
+    typeof order.reminder_message === 'string' &&
     (order.reminder_sent_at === undefined ||
       order.reminder_sent_at === null ||
-      typeof order.reminder_sent_at === 'string')
+      typeof order.reminder_sent_at === 'string') &&
+    (order.automatic_reminder_sent_at === undefined ||
+      order.automatic_reminder_sent_at === null ||
+      typeof order.automatic_reminder_sent_at === 'string') &&
+    (order.automatic_reminder_last_error === undefined ||
+      typeof order.automatic_reminder_last_error === 'string')
   );
 }
 
@@ -73,6 +84,10 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
     ...value,
     time: value.time.slice(0, 5),
     reminder_sent_at: typeof value.reminder_sent_at === 'string' ? value.reminder_sent_at : null,
+    automatic_reminder_sent_at:
+      typeof value.automatic_reminder_sent_at === 'string' ? value.automatic_reminder_sent_at : null,
+    automatic_reminder_last_error:
+      typeof value.automatic_reminder_last_error === 'string' ? value.automatic_reminder_last_error : '',
   };
 }
 
@@ -108,6 +123,8 @@ function ScheduleCalendar() {
     reference: '',
     date: '',
     time: '09:00',
+    automatic_reminder_enabled: false,
+    reminder_message: '',
   });
 
   useEffect(() => {
@@ -204,6 +221,8 @@ function ScheduleCalendar() {
       reference: '',
       date,
       time: '09:00',
+      automatic_reminder_enabled: false,
+      reminder_message: '',
     });
     setError('');
     setShowForm(true);
@@ -218,6 +237,8 @@ function ScheduleCalendar() {
       reference: order.reference,
       date: order.date,
       time: order.time,
+      automatic_reminder_enabled: order.automatic_reminder_enabled,
+      reminder_message: order.reminder_message,
     });
     setError('');
     setShowForm(true);
@@ -236,6 +257,7 @@ function ScheduleCalendar() {
         customer: form.customer.trim(),
         phone: form.phone.trim(),
         reference: form.reference.trim(),
+        reminder_message: form.reminder_message.trim(),
       };
       const saved = normalizeScheduledOrder(
         editingOrderId === null
@@ -255,6 +277,8 @@ function ScheduleCalendar() {
         customer: '',
         phone: '',
         reference: '',
+        reminder_message: '',
+        automatic_reminder_enabled: false,
         date: saved.date,
       }));
       setEditingOrderId(null);
@@ -430,6 +454,7 @@ function ScheduleCalendar() {
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
+                  required={form.automatic_reminder_enabled}
                   maxLength={20}
                   value={form.phone}
                   onChange={(event) => setForm({ ...form, phone: event.target.value })}
@@ -437,6 +462,45 @@ function ScheduleCalendar() {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={form.automatic_reminder_enabled}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        automatic_reminder_enabled: event.target.checked,
+                      }))
+                    }
+                    className="mt-1 h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold">Send an automatic SMS reminder</span>
+                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                      Send once to the phone above at or shortly after the scheduled time (East Africa time).
+                    </span>
+                  </span>
+                </label>
+                {form.automatic_reminder_enabled && (
+                  <label className="mt-4 block">
+                    <span className="mb-1.5 block text-sm font-medium">Reminder message</span>
+                    <textarea
+                      maxLength={1600}
+                      rows={3}
+                      value={form.reminder_message}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, reminder_message: event.target.value }))
+                      }
+                      placeholder="Leave blank to use the default reminder with the service, date and time."
+                      className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                    />
+                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                      {form.reminder_message.length}/1600 characters
+                    </span>
+                  </label>
+                )}
+              </div>
               <label>
                 <span className="mb-1.5 block text-sm font-medium">Order reference</span>
                 <input
@@ -698,6 +762,27 @@ function ScheduleCalendar() {
                               )}
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
+                            {order.automatic_reminder_enabled && (
+                              <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
+                                {order.automatic_reminder_sent_at ? (
+                                  <p className="text-emerald-700 dark:text-emerald-300">
+                                    Automatic reminder sent {formatReminderSentAt(order.automatic_reminder_sent_at)}.
+                                  </p>
+                                ) : order.completed ? (
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Reminder will not send while this event is marked completed.
+                                  </p>
+                                ) : order.automatic_reminder_last_error ? (
+                                  <p className="text-red-700 dark:text-red-300">
+                                    Reminder failed and will retry: {order.automatic_reminder_last_error}
+                                  </p>
+                                ) : (
+                                  <p className="text-slate-600 dark:text-slate-300">
+                                    Automatic reminder set for the scheduled time.
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <button
@@ -738,8 +823,8 @@ function ScheduleCalendar() {
                                   : !order.phone
                                     ? 'Add phone for reminder'
                                     : order.reminder_sent_at
-                                      ? 'Send reminder again'
-                                      : 'Send reminder'}
+                                      ? 'Send again now'
+                                      : 'Send now'}
                               </button>
                               {order.reminder_sent_at && (
                                 <p className="mt-1 text-[11px] text-slate-400">
