@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import RouteGuard from '@/components/RouteGuard';
 import { client } from '@/lib/api/client';
 import {
+  BellRing,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -26,6 +27,7 @@ type ScheduledOrder = {
   date: string;
   time: string;
   completed: boolean;
+  reminder_sent_at: string | null;
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -56,7 +58,10 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(order.date) &&
     typeof order.time === 'string' &&
-    typeof order.completed === 'boolean'
+    typeof order.completed === 'boolean' &&
+    (order.reminder_sent_at === undefined ||
+      order.reminder_sent_at === null ||
+      typeof order.reminder_sent_at === 'string')
   );
 }
 
@@ -64,11 +69,22 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
   if (!isScheduledOrder(value)) {
     throw new Error('The schedule API returned an invalid entry.');
   }
-  return { ...value, time: value.time.slice(0, 5) };
+  return {
+    ...value,
+    time: value.time.slice(0, 5),
+    reminder_sent_at: typeof value.reminder_sent_at === 'string' ? value.reminder_sent_at : null,
+  };
 }
 
 function formatDate(date: Date, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat('en', options).format(date);
+}
+
+function formatReminderSentAt(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : formatDate(date, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function ScheduleCalendar() {
@@ -80,9 +96,11 @@ function ScheduleCalendar() {
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [postponingId, setPostponingId] = useState<number | null>(null);
   const [postponeDate, setPostponeDate] = useState('');
+  const [reminderSendingId, setReminderSendingId] = useState<number | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [form, setForm] = useState({
     title: '',
     customer: '',
@@ -265,6 +283,26 @@ function ScheduleCalendar() {
     }
   }
 
+  async function sendReminder(order: ScheduledOrder) {
+    if (!order.phone || order.completed || saving || reminderSendingId !== null) return;
+
+    setReminderSendingId(order.id);
+    setError('');
+    setSuccess('');
+    try {
+      const updated = normalizeScheduledOrder(
+        await client.post(`/orders/scheduled/${order.id}/send-reminder/`),
+      );
+      setOrders((current) => current.map((entry) => (entry.id === order.id ? updated : entry)));
+      setSuccess('SMS reminder sent successfully.');
+    } catch (sendError) {
+      console.error('Unable to send schedule reminder.', sendError);
+      setError(sendError instanceof Error ? sendError.message : 'Unable to send the SMS reminder.');
+    } finally {
+      setReminderSendingId(null);
+    }
+  }
+
   async function savePostponement(order: ScheduledOrder) {
     if (!postponeDate || saving) return;
     setSaving(true);
@@ -298,15 +336,16 @@ function ScheduleCalendar() {
             <p className="text-sm text-slate-500 dark:text-slate-400">Completed</p>
             <p className="mt-1 text-2xl font-bold text-emerald-600">{completedCount}</p>
           </div>
-          <div className="col-span-2 rounded-2xl border border-red-100 bg-red-50 p-4 dark:border-red-950 dark:bg-red-950/30 sm:col-span-1">
-            <p className="text-sm text-red-700 dark:text-red-300">Shared admin schedule</p>
-            <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/70">Changes are saved to the Wild Wash backend.</p>
-          </div>
         </div>
 
         {error && !showForm && (
           <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
             {error}
+          </div>
+        )}
+        {success && !showForm && (
+          <div role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+            {success}
           </div>
         )}
 
@@ -664,7 +703,7 @@ function ScheduleCalendar() {
                             <button
                               type="button"
                               onClick={() => openEditOrderForm(order)}
-                              disabled={saving}
+                              disabled={saving || reminderSendingId !== null}
                               aria-label={`Edit ${order.title}`}
                               title="Edit event"
                               className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-red-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-red-950"
@@ -674,7 +713,7 @@ function ScheduleCalendar() {
                             <button
                               type="button"
                               onClick={() => toggleCompleted(order)}
-                              disabled={saving}
+                              disabled={saving || reminderSendingId !== null}
                               aria-label={order.completed ? `Mark ${order.title} as not completed` : `Mark ${order.title} as completed`}
                               title={order.completed ? 'Mark as scheduled' : 'Mark as completed'}
                               className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${order.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:hover:bg-emerald-950'}`}
@@ -684,13 +723,37 @@ function ScheduleCalendar() {
                           </div>
                         </div>
                         {!order.completed && (
-                          <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => sendReminder(order)}
+                                disabled={!order.phone || saving || reminderSendingId !== null}
+                                title={order.phone ? 'Send an SMS reminder to the customer' : 'Add a customer phone number to send a reminder'}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 transition hover:text-red-700 disabled:cursor-not-allowed disabled:text-slate-400 dark:text-red-400 dark:hover:text-red-300 dark:disabled:text-slate-500"
+                              >
+                                <BellRing className="h-3.5 w-3.5" />
+                                {reminderSendingId === order.id
+                                  ? 'Sending…'
+                                  : !order.phone
+                                    ? 'Add phone for reminder'
+                                    : order.reminder_sent_at
+                                      ? 'Send reminder again'
+                                      : 'Send reminder'}
+                              </button>
+                              {order.reminder_sent_at && (
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                  Last sent {formatReminderSentAt(order.reminder_sent_at)}
+                                </p>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
                                 setPostponingId(order.id);
                                 setPostponeDate(order.date);
                               }}
+                              disabled={saving || reminderSendingId !== null}
                               className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
