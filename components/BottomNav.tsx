@@ -13,9 +13,11 @@ export default function BottomNav() {
   const pathname = usePathname();
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
   const staffType = useSelector((state: RootState) => state.auth.user?.staff_type);
   const totalCartItems = useSelector(selectCartTotalItems);
   const staffDashboardType = getStaffType(userRole, staffType);
+  const isAdmin = userRole === 'admin' || isSuperuser === true;
 
   const isActive = (href: string) => pathname === href;
 
@@ -24,8 +26,8 @@ export default function BottomNav() {
   
   // Determine navigation items based on role
   const getNavItems = () => {
-    if (userRole === 'admin') {
-      return ['home', 'admin', 'profile'];
+    if (isAdmin) {
+      return ['home', 'admin', 'schedule', 'profile'];
     }
     if (userRole === 'rider') {
       return ['home', 'rider', 'profile'];
@@ -34,7 +36,7 @@ export default function BottomNav() {
       return ['home', staffDashboardType, 'profile'];
     }
     if (showCustomerNav) {
-      return ['home', 'cart', 'schedule', 'orders', 'profile'];
+      return ['home', 'cart', 'orders', 'profile'];
     }
     return ['home', 'profile'];
   };

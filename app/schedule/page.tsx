@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import RouteGuard from '@/components/RouteGuard';
+import { client } from '@/lib/api/client';
 import {
   CalendarDays,
   CalendarPlus,
@@ -14,7 +16,7 @@ import {
 } from 'lucide-react';
 
 type ScheduledOrder = {
-  id: string;
+  id: number;
   title: string;
   customer: string;
   reference: string;
@@ -25,7 +27,6 @@ type ScheduledOrder = {
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
 
-const STORAGE_KEY = 'wildwash-scheduled-orders';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function toDateKey(date: Date): string {
@@ -44,7 +45,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
   if (!value || typeof value !== 'object') return false;
   const order = value as Record<string, unknown>;
   return (
-    typeof order.id === 'string' &&
+    typeof order.id === 'number' &&
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
     typeof order.reference === 'string' &&
@@ -55,19 +56,27 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
   );
 }
 
+function normalizeScheduledOrder(value: unknown): ScheduledOrder {
+  if (!isScheduledOrder(value)) {
+    throw new Error('The schedule API returned an invalid entry.');
+  }
+  return { ...value, time: value.time.slice(0, 5) };
+}
+
 function formatDate(date: Date, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat('en', options).format(date);
 }
 
-export default function SchedulePage() {
+function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [showForm, setShowForm] = useState(false);
-  const [postponingId, setPostponingId] = useState<string | null>(null);
+  const [postponingId, setPostponingId] = useState<number | null>(null);
   const [postponeDate, setPostponeDate] = useState('');
-  const [storageReady, setStorageReady] = useState(false);
+  const [scheduleLoading, setScheduleLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     title: '',
@@ -78,35 +87,51 @@ export default function SchedulePage() {
   });
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      const parsed: unknown = saved ? JSON.parse(saved) : [];
-      if (!Array.isArray(parsed) || !parsed.every(isScheduledOrder)) {
-        throw new Error('Saved schedule data is invalid.');
-      }
+    let active = true;
+    client.get('/orders/scheduled/')
+      .then((payload: unknown) => {
+        if (!Array.isArray(payload) || !payload.every(isScheduledOrder)) {
+          throw new Error('The schedule API returned an invalid response.');
+        }
+        if (!active) return;
+        const today = toDateKey(new Date());
+        setOrders(payload.map(normalizeScheduledOrder));
+        setSelectedDate(today);
+        setVisibleMonth(fromDateKey(today));
+        setForm((current) => ({ ...current, date: today }));
+      })
+      .catch((loadError: unknown) => {
+        console.error('Unable to load scheduled orders.', loadError);
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load the schedule.');
+      })
+      .finally(() => {
+        if (active) setScheduleLoading(false);
+      });
 
-      const today = toDateKey(new Date());
-      setOrders(parsed);
-      setSelectedDate(today);
-      setVisibleMonth(fromDateKey(today));
-      setForm((current) => ({ ...current, date: today }));
-      setStorageReady(true);
-    } catch (loadError) {
-      console.error('Unable to load scheduled orders.', loadError);
-      setError('Your saved schedule could not be loaded. Check this browser’s storage settings and reload.');
-    }
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (!storageReady) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-    } catch (saveError) {
-      console.error('Unable to save scheduled orders.', saveError);
-      setStorageReady(false);
-      setError('Changes could not be saved to this device. Check available browser storage and reload.');
-    }
-  }, [orders, storageReady]);
+    if (!showForm) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) setShowForm(false);
+    };
+    const focusTimer = window.setTimeout(() => {
+      document.getElementById('scheduled-order-title')?.focus();
+    }, 0);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showForm, saving]);
 
   const calendarDays = useMemo(() => {
     if (!visibleMonth) return [];
@@ -143,47 +168,73 @@ export default function SchedulePage() {
     setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + amount, 1));
   }
 
-  function submitOrder(event: React.FormEvent<HTMLFormElement>) {
+  async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!storageReady) return;
+    if (scheduleLoading || saving) return;
 
-    const scheduledOrder: ScheduledOrder = {
-      ...form,
-      id: crypto.randomUUID(),
-      title: form.title.trim(),
-      customer: form.customer.trim(),
-      reference: form.reference.trim(),
-      completed: false,
-    };
-
-    setOrders((current) => [...current, scheduledOrder]);
-    setSelectedDate(scheduledOrder.date);
-    setVisibleMonth(fromDateKey(scheduledOrder.date));
-    setForm((current) => ({
-      ...current,
-      title: '',
-      customer: '',
-      reference: '',
-      date: scheduledOrder.date,
-    }));
-    setShowForm(false);
+    setSaving(true);
+    setError('');
+    try {
+      const created = normalizeScheduledOrder(await client.post('/orders/scheduled/', {
+        ...form,
+        title: form.title.trim(),
+        customer: form.customer.trim(),
+        reference: form.reference.trim(),
+      }));
+      setOrders((current) => [...current, created]);
+      setSelectedDate(created.date);
+      setVisibleMonth(fromDateKey(created.date));
+      setForm((current) => ({
+        ...current,
+        title: '',
+        customer: '',
+        reference: '',
+        date: created.date,
+      }));
+      setShowForm(false);
+    } catch (saveError) {
+      console.error('Unable to create scheduled order.', saveError);
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save the scheduled order.');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function toggleCompleted(id: string) {
-    setOrders((current) =>
-      current.map((order) => (order.id === id ? { ...order, completed: !order.completed } : order)),
-    );
+  async function toggleCompleted(order: ScheduledOrder) {
+    setSaving(true);
+    setError('');
+    try {
+      const updated = normalizeScheduledOrder(await client.patch(`/orders/scheduled/${order.id}/`, {
+        completed: !order.completed,
+      }));
+      setOrders((current) => current.map((entry) => (entry.id === order.id ? updated : entry)));
+    } catch (saveError) {
+      console.error('Unable to update scheduled order completion.', saveError);
+      setError(saveError instanceof Error ? saveError.message : 'Unable to update the scheduled order.');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function savePostponement(id: string) {
-    if (!postponeDate) return;
-    setOrders((current) =>
-      current.map((order) => (order.id === id ? { ...order, date: postponeDate, completed: false } : order)),
-    );
-    setSelectedDate(postponeDate);
-    setVisibleMonth(fromDateKey(postponeDate));
-    setPostponingId(null);
-    setPostponeDate('');
+  async function savePostponement(order: ScheduledOrder) {
+    if (!postponeDate || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const updated = normalizeScheduledOrder(await client.patch(`/orders/scheduled/${order.id}/`, {
+        date: postponeDate,
+      }));
+      setOrders((current) => current.map((entry) => (entry.id === order.id ? updated : entry)));
+      setSelectedDate(updated.date);
+      setVisibleMonth(fromDateKey(updated.date));
+      setPostponingId(null);
+      setPostponeDate('');
+    } catch (saveError) {
+      console.error('Unable to postpone scheduled order.', saveError);
+      setError(saveError instanceof Error ? saveError.message : 'Unable to postpone the scheduled order.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -193,23 +244,26 @@ export default function SchedulePage() {
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-600 dark:text-red-400">
               <CalendarDays className="h-4 w-4" />
-              SCHEDULE
+              ADMIN SCHEDULE
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
               Order calendar
             </h1>
             <p className="mt-2 text-slate-600 dark:text-slate-400">
-              Plan upcoming orders, move dates when plans change, and keep track of completed work.
+              Coordinate upcoming orders, postpone when plans change, and track completed work.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowForm((open) => !open)}
-            disabled={!storageReady}
+            onClick={() => {
+              setForm((current) => ({ ...current, date: selectedDate || current.date }));
+              setShowForm(true);
+            }}
+            disabled={scheduleLoading || saving}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {showForm ? <X className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
-            {showForm ? 'Close form' : 'Add scheduled order'}
+            <Plus className="h-5 w-5" />
+            Add scheduled order
           </button>
         </header>
 
@@ -223,35 +277,64 @@ export default function SchedulePage() {
             <p className="mt-1 text-2xl font-bold text-emerald-600">{completedCount}</p>
           </div>
           <div className="col-span-2 rounded-2xl border border-red-100 bg-red-50 p-4 dark:border-red-950 dark:bg-red-950/30 sm:col-span-1">
-            <p className="text-sm text-red-700 dark:text-red-300">Your schedule stays on this device</p>
-            <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/70">It is not shared with your Wild Wash account.</p>
+            <p className="text-sm text-red-700 dark:text-red-300">Shared admin schedule</p>
+            <p className="mt-1 text-xs text-red-600/80 dark:text-red-300/70">Changes are saved to the Wild Wash backend.</p>
           </div>
         </div>
 
-        {error && (
+        {error && !showForm && (
           <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
             {error}
           </div>
         )}
 
         {showForm && (
+          <div
+            className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onClick={(event) => {
+              if (event.target === event.currentTarget && !saving) setShowForm(false);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="scheduled-order-dialog-title"
+              aria-describedby="scheduled-order-dialog-description"
+              className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl sm:p-6"
+            >
           <form
             onSubmit={submitOrder}
-            className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6"
           >
-            <div className="mb-5 flex items-center gap-3">
-              <span className="rounded-xl bg-red-100 p-2 text-red-600 dark:bg-red-950 dark:text-red-300">
-                <CalendarPlus className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="font-semibold text-slate-900 dark:text-white">Schedule an order</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Add the order details and choose a date and time.</p>
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="rounded-xl bg-red-100 p-2 text-red-600 dark:bg-red-950 dark:text-red-300">
+                  <CalendarPlus className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 id="scheduled-order-dialog-title" className="font-semibold text-slate-900 dark:text-white">Schedule an order</h2>
+                  <p id="scheduled-order-dialog-description" className="text-sm text-slate-500 dark:text-slate-400">Add the order details and choose a date and time.</p>
+                </div>
               </div>
+              <button
+                type="button"
+                aria-label="Close schedule form"
+                onClick={() => setShowForm(false)}
+                disabled={saving}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {error && (
+              <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                {error}
+              </div>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
               <label className="sm:col-span-2 lg:col-span-2">
                 <span className="mb-1.5 block text-sm font-medium">Order or service</span>
                 <input
+                  id="scheduled-order-title"
                   required
                   maxLength={100}
                   value={form.title}
@@ -304,13 +387,23 @@ export default function SchedulePage() {
                 </label>
               </div>
             </div>
-            <div className="mt-5 flex justify-end">
-              <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">
+            <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                disabled={saving}
+                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-60">
                 <Plus className="h-4 w-4" />
-                Save order
+                {saving ? 'Saving…' : 'Save order'}
               </button>
             </div>
           </form>
+            </div>
+          </div>
         )}
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.9fr)]">
@@ -412,7 +505,7 @@ export default function SchedulePage() {
                     setForm((current) => ({ ...current, date: selectedDate }));
                     setShowForm(true);
                   }}
-                  disabled={!storageReady}
+                  disabled={scheduleLoading || saving}
                   aria-label="Add order to selected day"
                   className="rounded-xl bg-red-50 p-2.5 text-red-600 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950"
                 >
@@ -438,7 +531,9 @@ export default function SchedulePage() {
             </div>
 
             <div className="space-y-3 p-4">
-              {selectedOrders.length === 0 ? (
+              {scheduleLoading ? (
+                <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Loading scheduled orders…</p>
+              ) : selectedOrders.length === 0 ? (
                 <div className="px-3 py-10 text-center">
                   <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
                     <CalendarDays className="h-6 w-6" />
@@ -475,8 +570,8 @@ export default function SchedulePage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => savePostponement(order.id)}
-                            disabled={!postponeDate || !storageReady}
+                            onClick={() => savePostponement(order)}
+                            disabled={!postponeDate || saving}
                             className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                           >
                             Save new date
@@ -501,7 +596,8 @@ export default function SchedulePage() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => toggleCompleted(order.id)}
+                            onClick={() => toggleCompleted(order)}
+                            disabled={saving}
                             aria-label={order.completed ? `Mark ${order.title} as not completed` : `Mark ${order.title} as completed`}
                             title={order.completed ? 'Mark as scheduled' : 'Mark as completed'}
                             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${order.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:hover:bg-emerald-950'}`}
@@ -538,5 +634,13 @@ export default function SchedulePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function SchedulePage() {
+  return (
+    <RouteGuard requireAdmin>
+      <ScheduleCalendar />
+    </RouteGuard>
   );
 }

@@ -18,6 +18,8 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const isLoading = useSelector((state: RootState) => state.auth.isLoading);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
+  const isAdmin = userRole === 'admin' || isSuperuser === true;
   const [showError, setShowError] = useState(false);
 
   useEffect(() => {
@@ -26,6 +28,7 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
       isAuthenticated,
       isLoading,
       userRole,
+      isSuperuser,
       requireAdmin,
       requireRider,
       requireStaff,
@@ -52,8 +55,8 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
     // Check if user has the required role
     const staffRoles = ['staff', 'washer', 'folder', 'fumigator', 'rider'];
     const hasRequiredRole = 
-      (requireAdmin && userRole === 'admin') || 
-      (requireRider && (userRole === 'rider' || userRole === 'admin')) ||
+      (requireAdmin && isAdmin) ||
+      (requireRider && (userRole === 'rider' || isAdmin)) ||
       (requireStaff && staffRoles.includes(userRole || ''));
     console.log('Role check:', { requireAdmin, requireRider, requireStaff, userRole, hasRequiredRole });
 
@@ -72,7 +75,7 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
         return () => clearTimeout(timer);
       }
     }
-  }, [isAuthenticated, isLoading, userRole, requireAdmin, requireRider, requireStaff, router, pathname]);
+  }, [isAuthenticated, isLoading, userRole, isSuperuser, isAdmin, requireAdmin, requireRider, requireStaff, router, pathname]);
 
   if (isLoading) {
     return null; // Return null while loading to avoid showing login page temporarily
@@ -82,7 +85,7 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
     return null;
   }
 
-  if ((requireAdmin && userRole !== 'admin') || (requireRider && userRole !== 'rider' && userRole !== 'admin') || (requireStaff && !['staff', 'washer', 'folder', 'fumigator', 'rider'].includes(userRole || ''))) {
+  if ((requireAdmin && !isAdmin) || (requireRider && userRole !== 'rider' && !isAdmin) || (requireStaff && !['staff', 'washer', 'folder', 'fumigator', 'rider'].includes(userRole || ''))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] dark:from-[#071025] dark:via-[#041022] dark:to-[#011018]">
         <div className="max-w-md w-full p-8 bg-white dark:bg-slate-800 rounded-2xl shadow-lg">

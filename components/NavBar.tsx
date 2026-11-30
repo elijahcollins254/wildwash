@@ -18,6 +18,7 @@ export default function NavBar() {
   const dispatch = useDispatch();
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
   const staffType = useSelector((state: RootState) => state.auth.user?.staff_type);
   const userName = useSelector((state: RootState) => state.auth.user?.username);
   const totalCartItems = useSelector(selectCartTotalItems);
@@ -31,6 +32,7 @@ export default function NavBar() {
   const appsDropdownRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const isRider = userRole === 'rider';
+  const isAdmin = isAuthenticated && (userRole === 'admin' || isSuperuser === true);
   const staffDashboardPath = getStaffDashboardPath(userRole, staffType);
   const isWasher = staffDashboardPath === '/staff/washer';
   const isFolder = staffDashboardPath === '/staff/folder';
@@ -176,12 +178,14 @@ export default function NavBar() {
               </Link>
             )}
 
-            <Link
-              href="/schedule"
-              className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
-              title="Order schedule">
-              <FiCalendar className="w-6 h-6" />
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/schedule"
+                className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                title="Admin order schedule">
+                <FiCalendar className="w-6 h-6" />
+              </Link>
+            )}
 
             {/* Rider Orders Notification Dot */}
             {isRider && isAuthenticated && (
@@ -352,14 +356,15 @@ export default function NavBar() {
           ref={appsDropdownRef}
           className="fixed top-16 left-4 z-40 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl p-4 w-96 border border-slate-200 dark:border-slate-700">
           <div className="grid grid-cols-3 gap-3">
-            {/* Order Schedule */}
-            <Link
-              href="/schedule"
-              className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-red-50 to-orange-100 dark:from-red-900/30 dark:to-orange-800/30 hover:from-red-100 hover:to-orange-200 dark:hover:from-red-900/50 dark:hover:to-orange-800/50 transition-colors group"
-              onClick={() => setAppsOpen(false)}>
-              <FiCalendar className="w-8 h-8 text-red-600 dark:text-red-400 mb-2 group-hover:scale-110 transition-transform" />
-              <span className="text-xs font-medium text-center">Schedule</span>
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/schedule"
+                className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-red-50 to-orange-100 dark:from-red-900/30 dark:to-orange-800/30 hover:from-red-100 hover:to-orange-200 dark:hover:from-red-900/50 dark:hover:to-orange-800/50 transition-colors group"
+                onClick={() => setAppsOpen(false)}>
+                <FiCalendar className="w-8 h-8 text-red-600 dark:text-red-400 mb-2 group-hover:scale-110 transition-transform" />
+                <span className="text-xs font-medium text-center">Schedule</span>
+              </Link>
+            )}
 
             {/* Offers */}
             <Link
