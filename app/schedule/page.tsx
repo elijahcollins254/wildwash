@@ -28,6 +28,7 @@ type ScheduledOrder = {
   time: string;
   completed: boolean;
   automatic_reminder_enabled: boolean;
+  reminder_lead_minutes: number;
   reminder_message: string;
   reminder_sent_at: string | null;
   automatic_reminder_sent_at: string | null;
@@ -37,6 +38,15 @@ type ScheduledOrder = {
 type OrderFilter = 'all' | 'upcoming' | 'completed';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const REMINDER_LEAD_OPTIONS = [
+  { value: 1440, label: '1 day before' },
+  { value: 720, label: '12 hours before' },
+  { value: 360, label: '6 hours before' },
+  { value: 180, label: '3 hours before' },
+  { value: 120, label: '2 hours before' },
+  { value: 60, label: '1 hour before' },
+  { value: 0, label: 'At scheduled time' },
+];
 
 function toDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -64,6 +74,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.time === 'string' &&
     typeof order.completed === 'boolean' &&
     typeof order.automatic_reminder_enabled === 'boolean' &&
+    typeof order.reminder_lead_minutes === 'number' &&
     typeof order.reminder_message === 'string' &&
     (order.reminder_sent_at === undefined ||
       order.reminder_sent_at === null ||
@@ -124,6 +135,7 @@ function ScheduleCalendar() {
     date: '',
     time: '09:00',
     automatic_reminder_enabled: false,
+    reminder_lead_minutes: 1440,
     reminder_message: '',
   });
 
@@ -222,6 +234,7 @@ function ScheduleCalendar() {
       date,
       time: '09:00',
       automatic_reminder_enabled: false,
+      reminder_lead_minutes: 1440,
       reminder_message: '',
     });
     setError('');
@@ -238,6 +251,7 @@ function ScheduleCalendar() {
       date: order.date,
       time: order.time,
       automatic_reminder_enabled: order.automatic_reminder_enabled,
+      reminder_lead_minutes: order.reminder_lead_minutes,
       reminder_message: order.reminder_message,
     });
     setError('');
@@ -279,6 +293,7 @@ function ScheduleCalendar() {
         reference: '',
         reminder_message: '',
         automatic_reminder_enabled: false,
+        reminder_lead_minutes: 1440,
         date: saved.date,
       }));
       setEditingOrderId(null);
@@ -478,27 +493,48 @@ function ScheduleCalendar() {
                   <span>
                     <span className="block text-sm font-semibold">Send an automatic SMS reminder</span>
                     <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                      Send once to the phone above at or shortly after the scheduled time (East Africa time).
+                      Send once before the scheduled event or at its start time (East Africa time).
                     </span>
                   </span>
                 </label>
                 {form.automatic_reminder_enabled && (
-                  <label className="mt-4 block">
-                    <span className="mb-1.5 block text-sm font-medium">Reminder message</span>
-                    <textarea
-                      maxLength={1600}
-                      rows={3}
-                      value={form.reminder_message}
-                      onChange={(event) =>
-                        setForm((current) => ({ ...current, reminder_message: event.target.value }))
-                      }
-                      placeholder="Leave blank to use the default reminder with the service, date and time."
-                      className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
-                    />
-                    <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                      {form.reminder_message.length}/1600 characters
-                    </span>
-                  </label>
+                  <div className="mt-4 grid gap-4">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">Send reminder</span>
+                      <select
+                        value={form.reminder_lead_minutes}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            reminder_lead_minutes: Number(event.target.value),
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                      >
+                        {REMINDER_LEAD_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium">Reminder message</span>
+                      <textarea
+                        maxLength={1600}
+                        rows={3}
+                        value={form.reminder_message}
+                        onChange={(event) =>
+                          setForm((current) => ({ ...current, reminder_message: event.target.value }))
+                        }
+                        placeholder="Leave blank to use the default reminder with the service, date and time."
+                        className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                      />
+                      <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                        {form.reminder_message.length}/1600 characters
+                      </span>
+                    </label>
+                  </div>
                 )}
               </div>
               <label>
@@ -778,7 +814,9 @@ function ScheduleCalendar() {
                                   </p>
                                 ) : (
                                   <p className="text-slate-600 dark:text-slate-300">
-                                    Automatic reminder set for the scheduled time.
+                                    Automatic reminder set for {REMINDER_LEAD_OPTIONS.find(
+                                      (option) => option.value === order.reminder_lead_minutes,
+                                    )?.label ?? 'the selected time'}.
                                   </p>
                                 )}
                               </div>
