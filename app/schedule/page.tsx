@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  MapPin,
   Pencil,
   Phone,
   Plus,
@@ -23,6 +24,7 @@ type ScheduledOrder = {
   title: string;
   customer: string;
   phone: string;
+  location: string;
   reference: string;
   date: string;
   time: string;
@@ -68,6 +70,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
     typeof order.phone === 'string' &&
+    typeof order.location === 'string' &&
     typeof order.reference === 'string' &&
     typeof order.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(order.date) &&
@@ -131,6 +134,7 @@ function ScheduleCalendar() {
     title: '',
     customer: '',
     phone: '',
+    location: '',
     reference: '',
     date: '',
     time: '09:00',
@@ -230,6 +234,7 @@ function ScheduleCalendar() {
       title: '',
       customer: '',
       phone: '',
+      location: '',
       reference: '',
       date,
       time: '09:00',
@@ -247,6 +252,7 @@ function ScheduleCalendar() {
       title: order.title,
       customer: order.customer,
       phone: order.phone,
+      location: order.location,
       reference: order.reference,
       date: order.date,
       time: order.time,
@@ -270,6 +276,7 @@ function ScheduleCalendar() {
         title: form.title.trim(),
         customer: form.customer.trim(),
         phone: form.phone.trim(),
+        location: form.location.trim(),
         reference: form.reference.trim(),
         reminder_message: form.reminder_message.trim(),
       };
@@ -290,6 +297,7 @@ function ScheduleCalendar() {
         title: '',
         customer: '',
         phone: '',
+        location: '',
         reference: '',
         reminder_message: '',
         automatic_reminder_enabled: false,
@@ -474,6 +482,16 @@ function ScheduleCalendar() {
                   value={form.phone}
                   onChange={(event) => setForm({ ...form, phone: event.target.value })}
                   placeholder="e.g. +254 712 345 678"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="mb-1.5 block text-sm font-medium">Location or address</span>
+                <input
+                  maxLength={255}
+                  value={form.location}
+                  onChange={(event) => setForm({ ...form, location: event.target.value })}
+                  placeholder="Pickup or delivery location (optional)"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
@@ -798,6 +816,12 @@ function ScheduleCalendar() {
                               )}
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
+                            {order.location && (
+                              <p className="mt-2 flex items-start gap-1 text-xs text-slate-500 dark:text-slate-400">
+                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span className="break-words">{order.location}</span>
+                              </p>
+                            )}
                             {order.automatic_reminder_enabled && (
                               <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
                                 {order.automatic_reminder_sent_at ? (
