@@ -119,87 +119,107 @@ export default function ScheduleLocationPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:py-12">
-      <div className="mx-auto max-w-xl">
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
-            <MapPin className="h-5 w-5 text-red-600" />
-            <h1 className="text-lg font-semibold">Share your address</h1>
+    <main className="fixed inset-0 h-[100dvh] overflow-hidden bg-slate-100 p-2 text-slate-900 sm:p-4">
+      <section className="mx-auto flex h-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <header className="flex flex-none items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <MapPin className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold leading-tight sm:text-xl">Confirm your pickup location</h1>
+            <p className="text-sm text-slate-600">Choose a place or use your current location.</p>
           </div>
+        </header>
 
-          <div className="space-y-4 p-4 sm:p-5">
-            {loading ? (
-              <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
-                <LoaderCircle className="h-4 w-4 animate-spin" />
-                Loading…
-              </div>
-            ) : error && !request ? (
-              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-                {error}
-              </div>
-            ) : request ? (
-              <>
-                <form onSubmit={submitLocation} className="space-y-3">
-                  <PickupMap
-                    position={position}
-                    hasPin={hasPin}
-                    onChange={(nextPosition) => {
-                      setPosition(nextPosition);
-                      setHasPin(true);
-                    }}
-                    onPlaceSelected={(placeAddress, nextPosition) => {
-                      setAddress(placeAddress);
-                      setPosition(nextPosition);
-                      setHasPin(true);
-                    }}
-                    onCurrentLocationSelected={(currentPosition) => {
-                      setAddress('');
-                      setPosition(currentPosition);
-                      setHasPin(true);
-                    }}
-                    showPlaceSearch
-                    showCurrentLocation
-                    prominentCurrentLocation
-                    markerTitle="Your pickup or delivery location"
-                  />
-
-                  <label className="block">
-                    <span className="mb-1.5 block text-sm font-medium">Directions (optional)</span>
-                    <textarea
-                      rows={2}
-                      maxLength={255}
-                      value={address}
-                      onChange={(event) => setAddress(event.target.value)}
-                      placeholder="Building, gate, or floor"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                    />
-                  </label>
-
-                  {error && (
-                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                      {error}
-                    </div>
-                  )}
-                  {success && (
-                    <p role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                      {success}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={!hasPin || saving}
-                    className="w-full rounded-lg bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {saving ? 'Sharing address…' : 'Share my address'}
-                  </button>
-                </form>
-              </>
-            ) : null}
+        {loading ? (
+          <div className="flex flex-1 items-center justify-center gap-3 text-base text-slate-600">
+            <LoaderCircle className="h-5 w-5 animate-spin" />
+            Loading your appointment…
           </div>
-        </section>
-      </div>
+        ) : error && !request ? (
+          <div role="alert" className="m-4 rounded-xl border border-red-200 bg-red-50 p-4 text-base text-red-800">
+            {error}
+          </div>
+        ) : request ? (
+          <form onSubmit={submitLocation} className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:gap-3 sm:p-3">
+            <div className="flex flex-none items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Appointment</p>
+                <p className="truncate text-sm font-semibold sm:text-base">
+                  {request.customer ? `${request.customer} — ` : ''}{request.title}
+                </p>
+              </div>
+              <p className="shrink-0 text-right text-xs font-medium text-slate-600 sm:text-sm">
+                {new Intl.DateTimeFormat('en-KE', {
+                  day: 'numeric',
+                  month: 'short',
+                }).format(new Date(`${request.date}T00:00:00`))}
+                <br />
+                {request.time.slice(0, 5)}
+              </p>
+            </div>
+
+            <PickupMap
+              className="min-h-0 flex-1"
+              mapClassName="h-full min-h-[190px] w-full rounded-xl"
+              position={position}
+              hasPin={hasPin}
+              onChange={(nextPosition) => {
+                setPosition(nextPosition);
+                setHasPin(true);
+              }}
+              onPlaceSelected={(placeAddress, nextPosition) => {
+                setAddress(placeAddress);
+                setPosition(nextPosition);
+                setHasPin(true);
+              }}
+              onCurrentLocationSelected={(currentPosition) => {
+                setAddress('');
+                setPosition(currentPosition);
+                setHasPin(true);
+              }}
+              showPlaceSearch
+              overlayPlaceSearch
+              showCurrentLocation
+              currentLocationControl="checkbox"
+              markerTitle="Your pickup or delivery location"
+            />
+
+            <label className="flex flex-none items-center gap-2">
+              <span className="shrink-0 text-sm font-semibold">Address/details</span>
+              <input
+                maxLength={255}
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+                placeholder="Building, gate, or floor (optional)"
+                className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+              />
+            </label>
+
+            <div aria-live="polite" className="flex-none">
+              {error && (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                  {error}
+                </p>
+              )}
+              {success && (
+                <p role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  {success}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={!hasPin || saving}
+              className="min-h-14 w-full flex-none rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white shadow-sm hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            >
+              {saving ? 'Sharing location…' : 'Confirm and share location'}
+            </button>
+          </form>
+        ) : null}
+      </section>
     </main>
   );
 }
