@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { LocateFixed, LoaderCircle } from 'lucide-react';
 
 type Coordinate = { lat: number; lng: number };
 type GoogleLatLng = { lat: () => number; lng: () => number };
@@ -56,6 +57,7 @@ type PickupMapProps = {
   onChange: (position: [number, number]) => void;
   interactive?: boolean;
   showCurrentLocation?: boolean;
+  prominentCurrentLocation?: boolean;
   markerTitle?: string;
   compact?: boolean;
   showPlaceSearch?: boolean;
@@ -98,6 +100,7 @@ export default function PickupMap({
   onChange,
   interactive = true,
   showCurrentLocation = true,
+  prominentCurrentLocation = false,
   markerTitle = 'Pickup location',
   compact = false,
   showPlaceSearch = false,
@@ -272,29 +275,22 @@ export default function PickupMap({
 
   return (
     <div>
-      {showPlaceSearch && (
-        <label className="mb-3 block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">Search for a place or address</span>
-          <input
-            ref={searchInput}
-            type="search"
-            autoComplete="off"
-            placeholder="Search shops, streets, buildings…"
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-          />
-        </label>
-      )}
       {showCurrentLocation ? (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={useCurrentLocation}
             disabled={loadingLocation}
-            className="text-xs font-medium text-red-600 hover:text-red-500 disabled:cursor-wait disabled:opacity-60"
+            className={prominentCurrentLocation
+              ? 'flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-70'
+              : 'text-xs font-medium text-red-600 hover:text-red-500 disabled:cursor-wait disabled:opacity-60'}
           >
-            {loadingLocation ? 'Finding your current location…' : 'Use my current location'}
+            {prominentCurrentLocation && (loadingLocation
+              ? <LoaderCircle className="h-4 w-4 animate-spin" />
+              : <LocateFixed className="h-4 w-4" />)}
+            {loadingLocation ? 'Finding your location…' : 'Use my current location'}
           </button>
-          {hasPin ? (
+          {!prominentCurrentLocation && hasPin ? (
             <span className="text-xs text-slate-500">
               {position[0].toFixed(6)}, {position[1].toFixed(6)}
             </span>
@@ -302,6 +298,18 @@ export default function PickupMap({
         </div>
       ) : null}
       {showCurrentLocation && locationError ? <p role="alert" className="mb-2 text-xs text-red-600">{locationError}</p> : null}
+      {showPlaceSearch && (
+        <label className="mb-3 block">
+          <span className="mb-1.5 block text-sm font-medium text-slate-700">Or search for a place</span>
+          <input
+            ref={searchInput}
+            type="search"
+            autoComplete="off"
+            placeholder="Search shops, streets, buildings…"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+          />
+        </label>
+      )}
       {loadError ? (
         <div className={`flex ${compact ? "h-40 md:h-48" : "h-64"} w-full items-center justify-center bg-slate-100 p-4 text-center text-sm text-red-600`}>
           {loadError}

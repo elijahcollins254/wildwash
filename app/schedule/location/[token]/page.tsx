@@ -121,53 +121,25 @@ export default function ScheduleLocationPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:py-12">
       <div className="mx-auto max-w-xl">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="bg-red-600 px-6 py-6 text-white">
-            <div className="flex items-center gap-3">
-              <span className="rounded-xl bg-white/15 p-2">
-                <MapPin className="h-5 w-5" />
-              </span>
-              <div>
-                <h1 className="text-xl font-bold">Share your pickup or delivery location</h1>
-                <p className="mt-1 text-sm text-red-100">Wild Wash</p>
-              </div>
-            </div>
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
+            <MapPin className="h-5 w-5 text-red-600" />
+            <h1 className="text-lg font-semibold">Share your address</h1>
           </div>
 
-          <div className="p-5 sm:p-6">
+          <div className="space-y-4 p-4 sm:p-5">
             {loading ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+              <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
                 <LoaderCircle className="h-4 w-4 animate-spin" />
-                Loading your appointment…
+                Loading…
               </div>
             ) : error && !request ? (
-              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                 {error}
               </div>
             ) : request ? (
               <>
-                <div className="mb-5 rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Appointment</p>
-                  <p className="mt-1 font-semibold">
-                    {request.customer ? `${request.customer} — ` : ''}{request.title}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {new Intl.DateTimeFormat('en-KE', {
-                      weekday: 'long',
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    }).format(new Date(`${request.date}T00:00:00`))}
-                    {' at '}
-                    {request.time.slice(0, 5)}
-                  </p>
-                </div>
-
-                <p className="mb-4 text-sm leading-6 text-slate-600">
-                  Search for a nearby place, or use your current location. Move the map pin to the exact pickup or delivery point before sharing.
-                </p>
-
-                <form onSubmit={submitLocation} className="space-y-4">
+                <form onSubmit={submitLocation} className="space-y-3">
                   <PickupMap
                     position={position}
                     hasPin={hasPin}
@@ -187,28 +159,29 @@ export default function ScheduleLocationPage() {
                     }}
                     showPlaceSearch
                     showCurrentLocation
+                    prominentCurrentLocation
                     markerTitle="Your pickup or delivery location"
                   />
 
                   <label className="block">
-                    <span className="mb-1.5 block text-sm font-medium">Address or directions (optional)</span>
+                    <span className="mb-1.5 block text-sm font-medium">Directions (optional)</span>
                     <textarea
                       rows={2}
                       maxLength={255}
                       value={address}
                       onChange={(event) => setAddress(event.target.value)}
-                      placeholder="Building, gate, floor, or other helpful directions"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                      placeholder="Building, gate, or floor"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                     />
                   </label>
 
                   {error && (
-                    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                       {error}
                     </div>
                   )}
                   {success && (
-                    <p role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                    <p role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                       {success}
                     </p>
@@ -217,18 +190,15 @@ export default function ScheduleLocationPage() {
                   <button
                     type="submit"
                     disabled={!hasPin || saving}
-                    className="w-full rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="w-full rounded-lg bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {saving ? 'Sharing location…' : 'Confirm and share location'}
+                    {saving ? 'Sharing address…' : 'Share my address'}
                   </button>
                 </form>
               </>
             ) : null}
           </div>
         </section>
-        <p className="mt-4 text-center text-xs text-slate-500">
-          Your location is only shared with Wild Wash to help complete this scheduled service.
-        </p>
       </div>
     </main>
   );
