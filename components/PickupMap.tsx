@@ -16,6 +16,21 @@ type GoogleMap = {
   setCenter: (position: Coordinate) => void;
   setZoom: (zoom: number) => void;
 };
+type GooglePlace = {
+  formatted_address?: string;
+  name?: string;
+  geometry?: { location?: GoogleLatLng | null };
+};
+type GoogleAutocomplete = {
+  addListener: (event: 'place_changed', callback: () => void) => MapsEventListener;
+  getPlace: () => GooglePlace;
+};
+type GooglePlacesLibrary = {
+  Autocomplete: new (
+    input: HTMLInputElement,
+    options: { fields: string[]; componentRestrictions: { country: string } },
+  ) => GoogleAutocomplete;
+};
 type GoogleMapsApi = {
   Map: new (element: HTMLElement, options: {
     center: Coordinate;
@@ -25,6 +40,7 @@ type GoogleMapsApi = {
     fullscreenControl: boolean;
   }) => GoogleMap;
   Marker: new (options: { map: GoogleMap; position: Coordinate; draggable: boolean; title: string }) => GoogleMarker;
+  importLibrary?: (library: 'places') => Promise<GooglePlacesLibrary>;
 };
 
 declare global {
@@ -42,6 +58,9 @@ type PickupMapProps = {
   showCurrentLocation?: boolean;
   markerTitle?: string;
   compact?: boolean;
+  showPlaceSearch?: boolean;
+  onPlaceSelected?: (address: string, position: [number, number]) => void;
+  onCurrentLocationSelected?: (position: [number, number]) => void;
 };
 
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -81,8 +100,12 @@ export default function PickupMap({
   showCurrentLocation = true,
   markerTitle = 'Pickup location',
   compact = false,
+  showPlaceSearch = false,
+  onPlaceSelected,
+  onCurrentLocationSelected,
 }: PickupMapProps) {
   const mapElement = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const map = useRef<GoogleMap | null>(null);
   const marker = useRef<GoogleMarker | null>(null);
   const markerListener = useRef<MapsEventListener | null>(null);
@@ -90,6 +113,8 @@ export default function PickupMap({
   const positionRef = useRef(position);
   const hasPinRef = useRef(hasPin);
   const interactiveRef = useRef(interactive);
+  const onPlaceSelectedRef = useRef(onPlaceSelected);
+  const onCurrentLocationSelectedRef = useRef(onCurrentLocationSelected);
   const [mapReady, setMapReady] = useState(false);
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [locationError, setLocationError] = useState('');
@@ -102,7 +127,9 @@ export default function PickupMap({
     positionRef.current = position;
     hasPinRef.current = hasPin;
     interactiveRef.current = interactive;
-  }, [onChange, position, hasPin, interactive]);
+    onPlaceSelectedRef.current = onPlaceSelected;
+    onCurrentLocationSelectedRef.current = onCurrentLocationSelected;
+  }, [onChange, position, hasPin, interactive, onPlaceSelected, onCurrentLocationSelected]);
 
   useEffect(() => {
     if (!GOOGLE_MAPS_API_KEY) return;
@@ -138,6 +165,50 @@ export default function PickupMap({
       map.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!mapReady || !showPlaceSearch || !searchInput.current) return;
+    const importLibrary = window.google?.maps?.importLibrary;
+    if (!importLibrary) {
+      setLocationError('Google Places search is unavailable. You can still use your location or move the map pin.');
+      return;
+    }
+
+    let active = true;
+    let listener: MapsEventListener | undefined;
+    importLibrary('places')
+      .then(({ Autocomplete }) => {
+        if (!active || !searchInput.current) return;
+        const autocomplete = new Autocomplete(searchInput.current, {
+          fields: ['formatted_address', 'geometry', 'name'],
+          componentRestrictions: { country: 'ke' },
+        });
+        listener = autocomplete.addListener('place_changed', () => {
+          const place = autocomplete.getPlace();
+          const location = place.geometry?.location;
+          if (!location) {
+            setLocationError('That place has no map location. Try another search result.');
+            return;
+          }
+          setLocationError('');
+          onPlaceSelectedRef.current?.(
+            place.formatted_address || place.name || '',
+            [location.lat(), location.lng()],
+          );
+        });
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to initialize Google Places search.', error);
+        if (active) {
+          setLocationError('Google Places search could not be initialized. You can still use your location or move the map pin.');
+        }
+      });
+
+    return () => {
+      active = false;
+      listener?.remove();
+    };
+  }, [mapReady, showPlaceSearch]);
 
   useEffect(() => {
     if (!mapReady || !map.current || !window.google?.maps?.Marker) return;
@@ -181,7 +252,9 @@ export default function PickupMap({
     setLoadingLocation(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        onChange([coords.latitude, coords.longitude]);
+        const currentPosition: [number, number] = [coords.latitude, coords.longitude];
+        onChange(currentPosition);
+        onCurrentLocationSelectedRef.current?.(currentPosition);
         setLoadingLocation(false);
       },
       (error) => {
@@ -199,6 +272,18 @@ export default function PickupMap({
 
   return (
     <div>
+      {showPlaceSearch && (
+        <label className="mb-3 block">
+          <span className="mb-1.5 block text-sm font-medium text-slate-700">Search for a place or address</span>
+          <input
+            ref={searchInput}
+            type="search"
+            autoComplete="off"
+            placeholder="Search shops, streets, buildings…"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+          />
+        </label>
+      )}
       {showCurrentLocation ? (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <button
@@ -207,7 +292,7 @@ export default function PickupMap({
             disabled={loadingLocation}
             className="text-xs font-medium text-red-600 hover:text-red-500 disabled:cursor-wait disabled:opacity-60"
           >
-            {loadingLocation ? 'Finding your location…' : 'Use my location'}
+            {loadingLocation ? 'Finding your current location…' : 'Use my current location'}
           </button>
           {hasPin ? (
             <span className="text-xs text-slate-500">

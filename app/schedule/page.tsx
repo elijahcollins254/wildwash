@@ -25,6 +25,9 @@ type ScheduledOrder = {
   customer: string;
   phone: string;
   location: string;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  location_confirmed_at: string | null;
   reference: string;
   date: string;
   time: string;
@@ -71,6 +74,9 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.customer === 'string' &&
     typeof order.phone === 'string' &&
     typeof order.location === 'string' &&
+    (typeof order.location_latitude === 'number' || order.location_latitude === null) &&
+    (typeof order.location_longitude === 'number' || order.location_longitude === null) &&
+    (typeof order.location_confirmed_at === 'string' || order.location_confirmed_at === null) &&
     typeof order.reference === 'string' &&
     typeof order.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(order.date) &&
@@ -816,11 +822,31 @@ function ScheduleCalendar() {
                               )}
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
-                            {order.location && (
-                              <p className="mt-2 flex items-start gap-1 text-xs text-slate-500 dark:text-slate-400">
+                            {(order.location ||
+                              order.location_latitude !== null ||
+                              order.location_longitude !== null) && (
+                              <div className="mt-2 flex items-start gap-1 text-xs text-slate-500 dark:text-slate-400">
                                 <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                                <span className="break-words">{order.location}</span>
-                              </p>
+                                <div>
+                                  {order.location_latitude !== null && order.location_longitude !== null ? (
+                                    <a
+                                      href={`https://www.google.com/maps/search/?api=1&query=${order.location_latitude},${order.location_longitude}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="break-words underline decoration-slate-300 underline-offset-2 hover:text-red-600"
+                                    >
+                                      {order.location || 'Open confirmed pin in Google Maps'}
+                                    </a>
+                                  ) : (
+                                    <span className="break-words">{order.location}</span>
+                                  )}
+                                  {order.location_confirmed_at && (
+                                    <p className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                                      Customer-confirmed location
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
                             )}
                             {order.automatic_reminder_enabled && (
                               <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
