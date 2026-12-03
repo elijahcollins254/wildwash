@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { LocateFixed, LoaderCircle } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { LocateFixed, LoaderCircle, MapPin, Search } from 'lucide-react';
 
 type Coordinate = { lat: number; lng: number };
 type GoogleLatLng = { lat: () => number; lng: () => number };
@@ -23,18 +23,29 @@ type GooglePlace = {
   location?: GoogleLatLng | null;
   fetchFields: (options: { fields: string[] }) => Promise<void>;
 };
+type GoogleFormattableText = { toString: () => string };
 type GooglePlacePrediction = {
+  placeId: string;
+  mainText?: GoogleFormattableText;
+  secondaryText?: GoogleFormattableText;
+  text: GoogleFormattableText;
   toPlace: () => GooglePlace;
 };
-type GooglePlaceSelectionEvent = Event & {
+type GoogleAutocompleteSuggestion = {
   placePrediction?: GooglePlacePrediction;
 };
-type GooglePlaceAutocompleteElement = HTMLElement & {
-  includedRegionCodes: string[];
-  placeholder: string;
-};
+type GoogleAutocompleteSessionToken = object;
 type GooglePlacesLibrary = {
-  PlaceAutocompleteElement: new () => GooglePlaceAutocompleteElement;
+  AutocompleteSessionToken: new () => GoogleAutocompleteSessionToken;
+  AutocompleteSuggestion: {
+    fetchAutocompleteSuggestions: (request: {
+      input: string;
+      includedRegionCodes: string[];
+      language: string;
+      region: string;
+      sessionToken: GoogleAutocompleteSessionToken;
+    }) => Promise<{ suggestions: GoogleAutocompleteSuggestion[] }>;
+  };
 };
 type GoogleMapsApi = {
   Map: new (element: HTMLElement, options: {
@@ -120,10 +131,11 @@ export default function PickupMap({
   onCurrentLocationSelected,
 }: PickupMapProps) {
   const mapElement = useRef<HTMLDivElement>(null);
-  const searchContainer = useRef<HTMLDivElement>(null);
   const map = useRef<GoogleMap | null>(null);
   const marker = useRef<GoogleMarker | null>(null);
   const markerListener = useRef<MapsEventListener | null>(null);
+  const sessionToken = useRef<GoogleAutocompleteSessionToken | null>(null);
+  const searchInputId = useId();
   const onChangeRef = useRef(onChange);
   const positionRef = useRef(position);
   const hasPinRef = useRef(hasPin);
@@ -134,6 +146,12 @@ export default function PickupMap({
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [usingCurrentLocation, setUsingCurrentLocation] = useState(false);
   const [locationError, setLocationError] = useState('');
+  const [placesLibrary, setPlacesLibrary] = useState<GooglePlacesLibrary | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [searchActive, setSearchActive] = useState(false);
+  const [suggestions, setSuggestions] = useState<GooglePlacePrediction[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [selectingPlace, setSelectingPlace] = useState(false);
   const [loadError, setLoadError] = useState(
     GOOGLE_MAPS_API_KEY ? '' : 'Google Maps is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY.',
   );
@@ -165,6 +183,8 @@ export default function PickupMap({
         clickListener = map.current.addListener('click', (event) => {
           if (event.latLng) {
             setUsingCurrentLocation(false);
+            setSearchActive(false);
+            setSuggestions([]);
             onChangeRef.current([event.latLng.lat(), event.latLng.lng()]);
           }
         });
@@ -186,7 +206,7 @@ export default function PickupMap({
   }, []);
 
   useEffect(() => {
-    if (!mapReady || !showPlaceSearch || !searchContainer.current) return;
+    if (!mapReady || !showPlaceSearch) return;
     const importLibrary = window.google?.maps?.importLibrary;
     if (!importLibrary) {
       setLocationError('Google Places search is unavailable. You can still use your location or move the map pin.');
@@ -194,45 +214,11 @@ export default function PickupMap({
     }
 
     let active = true;
-    let placeAutocomplete: GooglePlaceAutocompleteElement | undefined;
-    const handlePlaceSelect: EventListener = async (event) => {
-      const prediction = (event as GooglePlaceSelectionEvent).placePrediction;
-      if (!prediction) {
-        setLocationError('Unable to read that place. Please select a search result.');
-        return;
-      }
-
-      try {
-        const place = prediction.toPlace();
-        await place.fetchFields({
-          fields: ['displayName', 'formattedAddress', 'location'],
-        });
-        if (!active) return;
-        if (!place.location) {
-          setLocationError('That place has no map location. Try another search result.');
-          return;
-        }
-        setLocationError('');
-        setUsingCurrentLocation(false);
-        onPlaceSelectedRef.current?.(
-          place.formattedAddress || place.displayName || '',
-          [place.location.lat(), place.location.lng()],
-        );
-      } catch (error) {
-        console.error('Unable to load the selected place details.', error);
-        if (active) setLocationError('Unable to load that place. Please try another search result.');
-      }
-    };
-
     importLibrary('places')
-      .then(({ PlaceAutocompleteElement }) => {
-        if (!active || !searchContainer.current) return;
-        placeAutocomplete = new PlaceAutocompleteElement();
-        placeAutocomplete.includedRegionCodes = ['ke'];
-        placeAutocomplete.placeholder = 'Search shops, streets, buildings…';
-        placeAutocomplete.style.width = '100%';
-        placeAutocomplete.addEventListener('gmp-select', handlePlaceSelect);
-        searchContainer.current.replaceChildren(placeAutocomplete);
+      .then((library) => {
+        if (!active) return;
+        sessionToken.current = new library.AutocompleteSessionToken();
+        setPlacesLibrary(library);
       })
       .catch((error: unknown) => {
         console.error('Unable to initialize Google Places search.', error);
@@ -243,10 +229,85 @@ export default function PickupMap({
 
     return () => {
       active = false;
-      placeAutocomplete?.removeEventListener('gmp-select', handlePlaceSelect);
-      placeAutocomplete?.remove();
     };
   }, [mapReady, showPlaceSearch]);
+
+  useEffect(() => {
+    const input = searchText.trim();
+    if (!mapReady || !showPlaceSearch || !placesLibrary || !searchActive || input.length < 2) {
+      setSuggestions([]);
+      setSearching(false);
+      return;
+    }
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const currentToken = sessionToken.current;
+      if (!currentToken) return;
+      setSearching(true);
+      placesLibrary.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+        input,
+        includedRegionCodes: ['ke'],
+        language: 'en',
+        region: 'ke',
+        sessionToken: currentToken,
+      })
+        .then(({ suggestions: results }) => {
+          if (!active) return;
+          setSuggestions(results.flatMap((result) => result.placePrediction ? [result.placePrediction] : []));
+          setLocationError('');
+        })
+        .catch((error: unknown) => {
+          console.error('Unable to fetch Google Places suggestions.', error);
+          if (active) {
+            setSuggestions([]);
+            setLocationError('Place search is unavailable right now. Please try again.');
+          }
+        })
+        .finally(() => {
+          if (active) setSearching(false);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [mapReady, placesLibrary, searchActive, searchText, showPlaceSearch]);
+
+  const selectPlace = async (prediction: GooglePlacePrediction) => {
+    setSelectingPlace(true);
+    setLocationError('');
+    setSearchActive(false);
+    setSuggestions([]);
+    try {
+      const place = prediction.toPlace();
+      await place.fetchFields({
+        fields: ['displayName', 'formattedAddress', 'location'],
+      });
+      sessionToken.current = placesLibrary
+        ? new placesLibrary.AutocompleteSessionToken()
+        : null;
+      if (!place.location) {
+        setLocationError('That place has no map location. Try another search result.');
+        return;
+      }
+      const placeAddress = place.formattedAddress || place.displayName || prediction.text.toString();
+      setSearchText(placeAddress);
+      setSearchActive(false);
+      setSuggestions([]);
+      setUsingCurrentLocation(false);
+      onPlaceSelectedRef.current?.(
+        placeAddress,
+        [place.location.lat(), place.location.lng()],
+      );
+    } catch (error) {
+      console.error('Unable to load the selected place details.', error);
+      setLocationError('Unable to load that place. Please try another search result.');
+    } finally {
+      setSelectingPlace(false);
+    }
+  };
 
   useEffect(() => {
     if (!mapReady || !map.current || !window.google?.maps?.Marker) return;
@@ -285,6 +346,8 @@ export default function PickupMap({
 
   const useCurrentLocation = () => {
     setLocationError('');
+    setSearchActive(false);
+    setSuggestions([]);
     if (!navigator.geolocation) {
       setLocationError('Location services are not available in this browser.');
       return;
@@ -319,19 +382,19 @@ export default function PickupMap({
         aria-pressed={usingCurrentLocation}
         onClick={useCurrentLocation}
         disabled={loadingLocation}
-        className="flex min-h-14 w-full items-center gap-3 rounded-xl border-2 border-slate-300 bg-white px-4 py-2 text-left text-slate-800 shadow-sm transition hover:border-red-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100 disabled:cursor-wait disabled:opacity-70"
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border-2 border-slate-300 bg-white px-3 py-1.5 text-left text-slate-800 shadow-sm transition hover:border-red-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-100 disabled:cursor-wait disabled:opacity-70"
       >
         <span
           aria-hidden="true"
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 ${
             usingCurrentLocation ? 'border-red-600 bg-red-600 text-white' : 'border-slate-400 bg-white'
           }`}
         >
           {usingCurrentLocation && <span className="text-lg font-bold leading-none">✓</span>}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-base font-semibold">Use my current location</span>
-          <span className="block text-xs text-slate-500">Tap to place the pin where you are</span>
+          <span className="block text-sm font-semibold">Use my current location</span>
+          <span className="block text-[11px] text-slate-500">Tap to place the pin where you are</span>
         </span>
         {loadingLocation && <LoaderCircle className="h-5 w-5 shrink-0 animate-spin text-red-600" />}
       </button>
@@ -360,21 +423,89 @@ export default function PickupMap({
   );
 
   const placeSearchElement = showPlaceSearch && (
-    <label className={overlayPlaceSearch
+    <div className={overlayPlaceSearch
       ? 'absolute inset-x-3 top-3 z-10 block sm:inset-x-5 sm:top-5'
       : 'mb-3 block'}
     >
-      <span className={overlayPlaceSearch
-        ? 'sr-only'
-        : 'mb-1.5 block text-sm font-medium text-slate-700'}
-      >
+      <label htmlFor={searchInputId} className={overlayPlaceSearch ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-slate-700'}>
         Search for a place or address
-      </span>
-      <div
-        ref={searchContainer}
-        className="min-h-14 w-full rounded-xl border-2 border-slate-200 bg-white text-base text-slate-900 shadow-lg focus-within:border-red-500 focus-within:ring-4 focus-within:ring-red-100"
-      />
-    </label>
+      </label>
+      <div className="relative">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
+        <input
+          id={searchInputId}
+          type="search"
+          value={searchText}
+          autoComplete="off"
+          placeholder="Search places or addresses"
+          aria-autocomplete="list"
+          aria-expanded={searchActive && (searching || suggestions.length > 0)}
+          aria-controls={`${searchInputId}-suggestions`}
+          aria-busy={searching || selectingPlace}
+          disabled={!placesLibrary}
+          onFocus={() => setSearchActive(true)}
+          onChange={(event) => {
+            const nextSearch = event.target.value;
+            if (!searchText.trim() && nextSearch.trim() && placesLibrary) {
+              sessionToken.current = new placesLibrary.AutocompleteSessionToken();
+            }
+            setSuggestions([]);
+            setSearching(false);
+            setSearchText(nextSearch);
+            setSearchActive(true);
+            setLocationError('');
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setSearchActive(false);
+              setSuggestions([]);
+            } else if (event.key === 'Enter' && searchActive) {
+              event.preventDefault();
+              if (suggestions[0]) void selectPlace(suggestions[0]);
+            }
+          }}
+          className="h-12 w-full rounded-xl border-2 border-slate-200 bg-white pl-10 pr-10 text-base text-slate-900 shadow-lg outline-none focus:border-red-500 focus:ring-4 focus:ring-red-100 disabled:opacity-70"
+        />
+        {selectingPlace && (
+          <LoaderCircle aria-label="Loading selected place" className="absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-red-600" />
+        )}
+        {searchActive && (searching || suggestions.length > 0) && (
+          <div
+            id={`${searchInputId}-suggestions`}
+            role="listbox"
+            className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+          >
+            {searching && suggestions.length === 0 && (
+              <p className="px-3 py-3 text-sm text-slate-600">Searching places…</p>
+            )}
+            {suggestions.map((prediction) => (
+              <button
+                key={prediction.placeId}
+                type="button"
+                role="option"
+                aria-selected="false"
+                disabled={selectingPlace}
+                onClick={() => void selectPlace(prediction)}
+                className="flex min-h-12 w-full items-start gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:outline-none disabled:opacity-60"
+              >
+                <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-slate-900">
+                    {prediction.mainText?.toString() || prediction.text.toString()}
+                  </span>
+                  {prediction.secondaryText && (
+                    <span className="block truncate text-xs text-slate-600">
+                      {prediction.secondaryText.toString()}
+                    </span>
+                  )}
+                </span>
+              </button>
+            ))}
+            <p className="px-3 py-1 text-right text-[10px] text-slate-500">Powered by Google</p>
+          </div>
+        )}
+      </div>
+    </div>
   );
 
   return (
@@ -383,7 +514,7 @@ export default function PickupMap({
       {currentLocationControl === 'button' && showCurrentLocation && locationError ? (
         <p role="alert" className="mb-2 text-xs text-red-600">{locationError}</p>
       ) : null}
-      <div className={overlayPlaceSearch ? 'relative min-h-0 flex-1' : undefined}>
+      <div className={overlayPlaceSearch ? 'relative' : undefined}>
         {overlayPlaceSearch && placeSearchElement}
         {loadError ? (
           <div className={`flex items-center justify-center bg-slate-100 p-4 text-center text-sm text-red-600 ${mapClassName || (compact ? 'h-40 md:h-48 w-full' : 'h-64 w-full')}`}>

@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock3,
   MapPin,
+  MessageSquareText,
   Pencil,
   Phone,
   Plus,
@@ -38,6 +39,8 @@ type ScheduledOrder = {
   reminder_sent_at: string | null;
   automatic_reminder_sent_at: string | null;
   automatic_reminder_last_error: string;
+  rating_request_sent_at?: string | null;
+  rating_request_last_error?: string;
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -92,7 +95,12 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
       order.automatic_reminder_sent_at === null ||
       typeof order.automatic_reminder_sent_at === 'string') &&
     (order.automatic_reminder_last_error === undefined ||
-      typeof order.automatic_reminder_last_error === 'string')
+      typeof order.automatic_reminder_last_error === 'string') &&
+    (order.rating_request_sent_at === undefined ||
+      order.rating_request_sent_at === null ||
+      typeof order.rating_request_sent_at === 'string') &&
+    (order.rating_request_last_error === undefined ||
+      typeof order.rating_request_last_error === 'string')
   );
 }
 
@@ -108,6 +116,10 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
       typeof value.automatic_reminder_sent_at === 'string' ? value.automatic_reminder_sent_at : null,
     automatic_reminder_last_error:
       typeof value.automatic_reminder_last_error === 'string' ? value.automatic_reminder_last_error : '',
+    rating_request_sent_at:
+      typeof value.rating_request_sent_at === 'string' ? value.rating_request_sent_at : null,
+    rating_request_last_error:
+      typeof value.rating_request_last_error === 'string' ? value.rating_request_last_error : '',
   };
 }
 
@@ -132,6 +144,7 @@ function ScheduleCalendar() {
   const [postponingId, setPostponingId] = useState<number | null>(null);
   const [postponeDate, setPostponeDate] = useState('');
   const [reminderSendingId, setReminderSendingId] = useState<number | null>(null);
+  const [ratingSendingId, setRatingSendingId] = useState<number | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -323,11 +336,17 @@ function ScheduleCalendar() {
   async function toggleCompleted(order: ScheduledOrder) {
     setSaving(true);
     setError('');
+    setSuccess('');
     try {
       const updated = normalizeScheduledOrder(await client.patch(`/orders/scheduled/${order.id}/`, {
         completed: !order.completed,
       }));
       setOrders((current) => current.map((entry) => (entry.id === order.id ? updated : entry)));
+      if (updated.completed && updated.rating_request_last_error) {
+        setError(`Marked completed, but the rating SMS was not sent: ${updated.rating_request_last_error}`);
+      } else if (updated.completed && updated.rating_request_sent_at) {
+        setSuccess('Marked completed. A rating request SMS was sent to the customer.');
+      }
     } catch (saveError) {
       console.error('Unable to update scheduled order completion.', saveError);
       setError(saveError instanceof Error ? saveError.message : 'Unable to update the scheduled order.');
@@ -353,6 +372,26 @@ function ScheduleCalendar() {
       setError(sendError instanceof Error ? sendError.message : 'Unable to send the SMS reminder.');
     } finally {
       setReminderSendingId(null);
+    }
+  }
+
+  async function sendRatingRequest(order: ScheduledOrder) {
+    if (!order.completed || !order.phone || saving || ratingSendingId !== null) return;
+
+    setRatingSendingId(order.id);
+    setError('');
+    setSuccess('');
+    try {
+      const updated = normalizeScheduledOrder(
+        await client.post(`/orders/scheduled/${order.id}/send-rating-request/`),
+      );
+      setOrders((current) => current.map((entry) => (entry.id === order.id ? updated : entry)));
+      setSuccess('Rating request SMS sent successfully.');
+    } catch (sendError) {
+      console.error('Unable to send schedule rating request.', sendError);
+      setError(sendError instanceof Error ? sendError.message : 'Unable to send the rating request SMS.');
+    } finally {
+      setRatingSendingId(null);
     }
   }
 
@@ -871,12 +910,40 @@ function ScheduleCalendar() {
                                 )}
                               </div>
                             )}
+                            {order.completed && (
+                              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
+                                <p className={order.rating_request_sent_at
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : order.rating_request_last_error
+                                    ? 'text-red-700 dark:text-red-300'
+                                    : 'text-slate-600 dark:text-slate-300'}
+                                >
+                                  {order.rating_request_sent_at
+                                    ? `Rating request sent ${formatReminderSentAt(order.rating_request_sent_at)}.`
+                                    : order.rating_request_last_error
+                                      ? `Rating SMS not sent: ${order.rating_request_last_error}`
+                                      : 'Rating request has not been sent.'}
+                                </p>
+                                {!order.rating_request_sent_at && (
+                                  <button
+                                    type="button"
+                                    onClick={() => sendRatingRequest(order)}
+                                    disabled={!order.phone || saving || reminderSendingId !== null || ratingSendingId !== null}
+                                    title={order.phone ? 'Retry the rating request SMS' : 'Add a customer phone number to send a rating request'}
+                                    className="inline-flex items-center gap-1.5 font-semibold text-red-600 hover:text-red-700 disabled:cursor-not-allowed disabled:text-slate-400 dark:text-red-400"
+                                  >
+                                    <MessageSquareText className="h-3.5 w-3.5" />
+                                    {ratingSendingId === order.id ? 'Sending…' : 'Send rating SMS'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
                               onClick={() => openEditOrderForm(order)}
-                              disabled={saving || reminderSendingId !== null}
+                              disabled={saving || reminderSendingId !== null || ratingSendingId !== null}
                               aria-label={`Edit ${order.title}`}
                               title="Edit event"
                               className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-red-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-red-950"
@@ -886,7 +953,7 @@ function ScheduleCalendar() {
                             <button
                               type="button"
                               onClick={() => toggleCompleted(order)}
-                              disabled={saving || reminderSendingId !== null}
+                              disabled={saving || reminderSendingId !== null || ratingSendingId !== null}
                               aria-label={order.completed ? `Mark ${order.title} as not completed` : `Mark ${order.title} as completed`}
                               title={order.completed ? 'Mark as scheduled' : 'Mark as completed'}
                               className={`flex h-8 w-8 items-center justify-center rounded-full border transition ${order.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:bg-emerald-50 dark:border-slate-600 dark:hover:bg-emerald-950'}`}

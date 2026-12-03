@@ -23,8 +23,9 @@ export function getApiAuthToken(): string | null {
 
 async function fetchWithAuth(url: string, options: RequestInit = {}) {
   const token = getApiAuthToken();
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
     // If token exists, attach DRF Token auth header. If it looks like a Bearer token,
     // client code should still work with DRF TokenAuthentication for local dev.
     ...(token ? { 'Authorization': `Token ${token}` } : {}),
@@ -39,7 +40,13 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.detail || `HTTP error! status: ${response.status}`);
+    const fieldErrors = error && typeof error === 'object'
+      ? Object.values(error).flatMap((messages) => Array.isArray(messages) ? messages : [messages])
+      : [];
+    const message = typeof error?.detail === 'string'
+      ? error.detail
+      : fieldErrors.map(String).join(' ');
+    throw new Error(message || `HTTP error! status: ${response.status}`);
   }
 
   // Handle 204 No Content responses (common for DELETE operations)
@@ -60,7 +67,9 @@ export const client = {
   get: (url: string) => fetchWithAuth(url, { method: 'GET' }),
   post: (url: string, data?: any) => fetchWithAuth(url, { 
     method: 'POST', 
-    body: data ? JSON.stringify(data) : undefined 
+    body: typeof FormData !== 'undefined' && data instanceof FormData
+      ? data
+      : data ? JSON.stringify(data) : undefined
   }),
   put: (url: string, data: any) => fetchWithAuth(url, { 
     method: 'PUT', 

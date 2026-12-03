@@ -119,37 +119,37 @@ export default function ScheduleLocationPage() {
   }
 
   return (
-    <main className="fixed inset-0 h-[100dvh] overflow-hidden bg-slate-100 p-2 text-slate-900 sm:p-4">
-      <section className="mx-auto flex h-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <header className="flex flex-none items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-600">
+    <main className="bg-slate-100 px-2 py-2 text-slate-900 sm:px-4 sm:py-4">
+      <section className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2.5 sm:gap-3 sm:px-5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
             <MapPin className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-lg font-bold leading-tight sm:text-xl">Confirm your pickup location</h1>
-            <p className="text-sm text-slate-600">Choose a place or use your current location.</p>
+            <h1 className="text-base font-bold leading-tight sm:text-xl">Confirm your service location</h1>
+            <p className="text-xs text-slate-600 sm:text-sm">Search, tap the map, or use your current location.</p>
           </div>
         </header>
 
         {loading ? (
-          <div className="flex flex-1 items-center justify-center gap-3 text-base text-slate-600">
+          <div className="flex min-h-40 items-center justify-center gap-3 text-base text-slate-600">
             <LoaderCircle className="h-5 w-5 animate-spin" />
             Loading your appointment…
           </div>
         ) : error && !request ? (
-          <div role="alert" className="m-4 rounded-xl border border-red-200 bg-red-50 p-4 text-base text-red-800">
+          <div role="alert" className="m-3 rounded-xl border border-red-200 bg-red-50 p-3 text-base text-red-800">
             {error}
           </div>
         ) : request ? (
-          <form onSubmit={submitLocation} className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:gap-3 sm:p-3">
-            <div className="flex flex-none items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
+          <form onSubmit={submitLocation} className="flex flex-col gap-2 p-2 sm:p-3">
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-1.5">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Appointment</p>
-                <p className="truncate text-sm font-semibold sm:text-base">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">Appointment</p>
+                <p className="truncate text-xs font-semibold sm:text-base">
                   {request.customer ? `${request.customer} — ` : ''}{request.title}
                 </p>
               </div>
-              <p className="shrink-0 text-right text-xs font-medium text-slate-600 sm:text-sm">
+              <p className="shrink-0 text-right text-[11px] font-medium text-slate-600 sm:text-sm">
                 {new Intl.DateTimeFormat('en-KE', {
                   day: 'numeric',
                   month: 'short',
@@ -160,8 +160,8 @@ export default function ScheduleLocationPage() {
             </div>
 
             <PickupMap
-              className="min-h-0 flex-1"
-              mapClassName="h-full min-h-[190px] w-full rounded-xl"
+              className="w-full"
+              mapClassName="h-[34vh] min-h-[240px] max-h-[380px] w-full rounded-xl"
               position={position}
               hasPin={hasPin}
               onChange={(nextPosition) => {
@@ -185,18 +185,18 @@ export default function ScheduleLocationPage() {
               markerTitle="Your pickup or delivery location"
             />
 
-            <label className="flex flex-none items-center gap-2">
-              <span className="shrink-0 text-sm font-semibold">Address/details</span>
+            <label className="flex items-center gap-2">
+              <span className="shrink-0 text-xs font-semibold sm:text-sm">Address/details</span>
               <input
                 maxLength={255}
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
                 placeholder="Building, gate, or floor (optional)"
-                className="h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
               />
             </label>
 
-            <div aria-live="polite" className="flex-none">
+            <div aria-live="polite">
               {error && (
                 <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                   {error}
@@ -213,7 +213,7 @@ export default function ScheduleLocationPage() {
             <button
               type="submit"
               disabled={!hasPin || saving}
-              className="min-h-14 w-full flex-none rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white shadow-sm hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+              className="min-h-12 w-full rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:text-base"
             >
               {saving ? 'Sharing location…' : 'Confirm and share location'}
             </button>

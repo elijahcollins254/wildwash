@@ -37,6 +37,7 @@ type PartnerApplication = {
   machine_count: number;
   pickup_latitude: string | null;
   pickup_longitude: string | null;
+  kyc_status: 'pending' | 'verified' | 'rejected' | null;
 };
 
 type ApplicationForm = {
@@ -71,6 +72,7 @@ const STEPS = [
   { title: 'Your details', icon: UserRound },
   { title: 'Your business', icon: Building2 },
   { title: 'Service setup', icon: MapPin },
+  { title: 'Identity', icon: UserRound },
   { title: 'Review', icon: Check },
 ];
 
@@ -285,6 +287,8 @@ export default function PartnerOnboarding(): React.ReactElement {
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState('');
   const [locationError, setLocationError] = useState('');
+  const [frontIdImage, setFrontIdImage] = useState<File | null>(null);
+  const [backIdImage, setBackIdImage] = useState<File | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -337,11 +341,31 @@ export default function PartnerOnboarding(): React.ReactElement {
     setError('');
   };
 
+  const selectIdImage = (file: File | undefined, setImage: (file: File | null) => void) => {
+    if (!file) {
+      setImage(null);
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImage(null);
+      setError('Use a JPEG, PNG, or WebP image for each side of your ID.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setImage(null);
+      setError('Each ID image must be 5 MB or smaller.');
+      return;
+    }
+    setImage(file);
+    setError('');
+  };
+
   const validateStep = (): boolean => {
     const requiredByStep: (keyof ApplicationForm)[][] = [
       ['first_name', 'last_name', 'phone', 'email'],
       ['business_name', 'business_type'],
       ['location', 'pickup_address', 'service_area', 'machine_count'],
+      [],
       [],
     ];
     const missing = requiredByStep[step].find((field) => !form[field].trim());
@@ -351,6 +375,10 @@ export default function PartnerOnboarding(): React.ReactElement {
     }
     if (step === 2 && (!Number.isInteger(Number(form.machine_count)) || Number(form.machine_count) < 1)) {
       setError('Enter at least one washing machine.');
+      return false;
+    }
+    if (step === 3 && (!frontIdImage || !backIdImage)) {
+      setError('Upload both the front and back of your ID.');
       return false;
     }
     if (step === 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
@@ -377,6 +405,11 @@ export default function PartnerOnboarding(): React.ReactElement {
   };
 
   const submitApplication = async () => {
+    if (!frontIdImage || !backIdImage) {
+      setError('Upload both the front and back of your ID.');
+      setStep(3);
+      return;
+    }
     if (!accepted) {
       setError('Please confirm the information is accurate before submitting.');
       return;
@@ -384,12 +417,16 @@ export default function PartnerOnboarding(): React.ReactElement {
     setSubmitting(true);
     setError('');
     try {
-      const submitted = await client.post('/users/partner-applications/', {
-        ...form,
-        machine_count: Number(form.machine_count),
-        pickup_latitude: form.pickup_latitude ? Number(form.pickup_latitude) : null,
-        pickup_longitude: form.pickup_longitude ? Number(form.pickup_longitude) : null,
+      const applicationData = new FormData();
+      Object.entries(form).forEach(([key, value]) => {
+        if (value) applicationData.append(key, value);
       });
+      applicationData.set('machine_count', String(Number(form.machine_count)));
+      if (form.pickup_latitude) applicationData.set('pickup_latitude', form.pickup_latitude);
+      if (form.pickup_longitude) applicationData.set('pickup_longitude', form.pickup_longitude);
+      applicationData.append('id_front_image', frontIdImage);
+      applicationData.append('id_back_image', backIdImage);
+      const submitted = await client.post('/users/partner-applications/', applicationData);
       setApplication(submitted);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to submit your application.');
@@ -421,6 +458,11 @@ export default function PartnerOnboarding(): React.ReactElement {
                     ? 'Your partner profile is ready. Open your washer dashboard to start managing orders.'
                     : 'Our team will review your details. You can return to this page any time to check your application status.'}
                 </p>
+                {application.kyc_status && (
+                  <p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-300">
+                    ID verification: {application.kyc_status === 'verified' ? 'Verified' : application.kyc_status === 'rejected' ? 'Needs attention' : 'Pending review'}
+                  </p>
+                )}
                 {application.status === 'approved' && (
                   <>
                     <Link href="/staff/washer" className="mt-7 inline-flex min-h-12 items-center justify-center rounded-xl bg-blue-600 px-6 font-semibold text-white hover:bg-blue-700">
@@ -482,13 +524,15 @@ export default function PartnerOnboarding(): React.ReactElement {
                     {step === 0 && 'How can we reach you?'}
                     {step === 1 && 'Tell us about your business'}
                     {step === 2 && 'Where will you serve customers?'}
-                    {step === 3 && 'Review your application'}
+                    {step === 3 && 'Verify your identity'}
+                    {step === 4 && 'Review your application'}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                     {step === 0 && 'Use your own contact details. We’ll use these for application updates.'}
                     {step === 1 && 'These details will appear on your partner profile after approval.'}
                     {step === 2 && 'Help customers and our team understand your location and capacity.'}
-                    {step === 3 && 'Check your details before sending them to our review team.'}
+                    {step === 3 && 'Upload clear photos of both sides of your government-issued ID.'}
+                    {step === 4 && 'Check your details before sending them to our review team.'}
                   </p>
 
                   {application?.status === 'rejected' && (
@@ -564,6 +608,22 @@ export default function PartnerOnboarding(): React.ReactElement {
                   )}
 
                   {step === 3 && (
+                    <div className="mt-6 space-y-4">
+                      <p className="rounded-xl bg-blue-50 p-4 text-sm leading-5 text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
+                        ID photos are securely stored for partner verification and can only be viewed by authorized reviewers. JPEG, PNG, or WebP; maximum 5 MB each.
+                      </p>
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Front of ID
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectIdImage(event.target.files?.[0], setFrontIdImage)} className="mt-1.5 block min-h-12 w-full rounded-xl border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-950" required />
+                        {frontIdImage && <span className="mt-1 block text-xs text-slate-500">{frontIdImage.name}</span>}
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Back of ID
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectIdImage(event.target.files?.[0], setBackIdImage)} className="mt-1.5 block min-h-12 w-full rounded-xl border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-950" required />
+                        {backIdImage && <span className="mt-1 block text-xs text-slate-500">{backIdImage.name}</span>}
+                      </label>
+                    </div>
+                  )}
+
+                  {step === 4 && (
                     <div className="mt-6 space-y-3">
                       {[
                         ['Contact', `${form.first_name} ${form.last_name} · ${form.phone} · ${form.email}`],

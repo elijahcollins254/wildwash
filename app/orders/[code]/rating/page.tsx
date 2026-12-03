@@ -109,28 +109,26 @@ export default function OrderRatingPage() {
   }
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] px-4 py-12 text-slate-900 dark:from-[#071025] dark:via-[#041022] dark:to-[#011018] dark:text-slate-100">
-      <section className="mx-auto max-w-xl rounded-2xl bg-white/80 p-6 shadow dark:bg-white/5 sm:p-8">
+    <main className="min-h-screen bg-slate-50 px-3 py-5 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-5 sm:py-10">
+      <section className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
         <Link href={`/orders/${encodeURIComponent(code)}`} className="text-sm text-red-600 hover:underline">
           ← Back to order
         </Link>
-        <p className="mt-6 text-sm font-medium text-slate-500 dark:text-slate-400">Order {code}</p>
-        <h1 className="mt-1 text-3xl font-extrabold">Rate your order</h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-300">
-          Tell us how we did. Your feedback helps us improve every wash.
-        </p>
+        <p className="mt-4 text-xs font-medium text-slate-500 dark:text-slate-400">Order {code}</p>
+        <h1 className="mt-1 text-xl font-bold sm:text-2xl">How was our service?</h1>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Your feedback helps us improve.</p>
 
         {loading ? (
-          <p className="mt-8 text-sm text-slate-600 dark:text-slate-300">Loading rating...</p>
+          <p className="mt-6 text-sm text-slate-600 dark:text-slate-300">Loading rating...</p>
         ) : error && !savedRating && !rating ? (
-          <div className="mt-8 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+          <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
             {error}
           </div>
         ) : (
-          <form onSubmit={submitRating} className="mt-8 space-y-6">
+          <form onSubmit={submitRating} className="mt-5 space-y-4">
             <fieldset disabled={submitting}>
               <legend className="text-sm font-semibold">Your rating</legend>
-              <div className="mt-3 flex gap-2" role="radiogroup" aria-label="Order rating">
+              <div className="mt-1 flex gap-1" role="radiogroup" aria-label="Order rating">
                 {[1, 2, 3, 4, 5].map((value) => (
                   <button
                     key={value}
@@ -139,7 +137,7 @@ export default function OrderRatingPage() {
                     aria-checked={rating === value}
                     aria-label={`${value} ${value === 1 ? "star" : "stars"}`}
                     onClick={() => setRating(value)}
-                    className={`rounded-lg px-2 py-1 text-3xl transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
+                    className={`rounded-lg px-1.5 py-0.5 text-4xl transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 ${
                       value <= rating
                         ? "text-amber-400"
                         : "text-slate-300 dark:text-slate-600"
@@ -152,15 +150,16 @@ export default function OrderRatingPage() {
             </fieldset>
 
             <label className="block text-sm font-semibold" htmlFor="rating-comment">
-              Comment <span className="font-normal text-slate-500">(optional)</span>
+              Leave a comment, opinion, or complaint
+              <span className="ml-1 font-normal text-slate-500">(optional)</span>
               <textarea
                 id="rating-comment"
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 maxLength={1000}
-                rows={4}
+                rows={3}
                 disabled={submitting}
-                placeholder="What did you like, or what could we do better?"
+                placeholder="Tell us what went well or what we can improve."
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3 font-normal text-slate-900 placeholder:text-slate-400 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200 disabled:bg-slate-100 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:disabled:bg-slate-800"
               />
               <span className="mt-1 block text-right text-xs font-normal text-slate-500">
