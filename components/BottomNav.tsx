@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useSelector } from 'react-redux';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import type { RootState } from '@/redux/store';
-import { getStaffType } from '@/lib/staffRoutes';
+import { getStaffTypeForRoles } from '@/lib/staffRoutes';
+import { hasUserRole } from '@/lib/userRoles';
 import { FiHome, FiShoppingCart, FiFileText, FiUser, FiLogIn, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaTruck, FaCloud, FaPlus, FaSmile } from 'react-icons/fa';
 
@@ -13,23 +14,25 @@ export default function BottomNav() {
   const pathname = usePathname();
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const userRoles = useSelector((state: RootState) => state.auth.user?.roles);
   const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
   const staffType = useSelector((state: RootState) => state.auth.user?.staff_type);
   const totalCartItems = useSelector(selectCartTotalItems);
-  const staffDashboardType = getStaffType(userRole, staffType);
-  const isAdmin = userRole === 'admin' || isSuperuser === true;
+  const staffDashboardType = getStaffTypeForRoles([userRole, ...(userRoles || [])], staffType);
+  const isAdmin = hasUserRole(userRole, userRoles, 'admin') || isSuperuser === true;
+  const isRider = hasUserRole(userRole, userRoles, 'rider');
 
   const isActive = (href: string) => pathname === href;
 
   // Determine if we should show customer navigation
-  const showCustomerNav = isAuthenticated && userRole !== 'admin' && !staffDashboardType && userRole !== 'rider';
+  const showCustomerNav = isAuthenticated && !isAdmin && !staffDashboardType && !isRider;
   
   // Determine navigation items based on role
   const getNavItems = () => {
     if (isAdmin) {
-      return ['home', 'admin', 'schedule', 'profile'];
+      return ['home', 'admin', 'schedule', ...(isRider ? ['rider'] : []), 'profile'];
     }
-    if (userRole === 'rider') {
+    if (isRider) {
       return ['home', 'rider', 'profile'];
     }
     if (staffDashboardType) {

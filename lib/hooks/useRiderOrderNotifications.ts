@@ -1,6 +1,7 @@
 import { useDispatch, useSelector } from 'react-redux';
 import { useEffect, useCallback } from 'react';
 import type { RootState } from '@/redux/store';
+import { hasUserRole } from '@/lib/userRoles';
 import {
   setAvailableOrdersCount,
   updateAvailableOrdersCount,
@@ -34,8 +35,8 @@ export function useRiderOrderNotifications(): UseRiderOrderNotificationsReturn {
   const unseenOrdersCount = useSelector(
     (state: RootState) => state.riderOrderNotification.unseenOrdersCount
   );
-  const userRole = useSelector((state: RootState) => state.auth.user?.role);
-  const isRider = userRole === 'rider';
+  const user = useSelector((state: RootState) => state.auth.user);
+  const isRider = hasUserRole(user?.role, user?.roles, 'rider');
 
   /**
    * Fetch orders from API and update count

@@ -5,12 +5,17 @@ function isStaffType(value: unknown): value is StaffType {
 }
 
 export function getStaffType(role: unknown, staffType: unknown): StaffType | null {
-  if (isStaffType(role)) return role;
-  if (role === "staff" && isStaffType(staffType)) return staffType;
+  return getStaffTypeForRoles([role], staffType);
+}
+
+export function getStaffTypeForRoles(roles: unknown[], staffType: unknown): StaffType | null {
+  const staffRole = roles.find(isStaffType);
+  if (staffRole) return staffRole;
+  if (roles.includes("staff") && isStaffType(staffType)) return staffType;
   return null;
 }
 
-export function getStaffDashboardPath(role: unknown, staffType: unknown): string | null {
-  const resolvedStaffType = getStaffType(role, staffType);
+export function getStaffDashboardPath(role: unknown, staffType: unknown, roles: unknown[] = []): string | null {
+  const resolvedStaffType = getStaffTypeForRoles([role, ...roles], staffType);
   return resolvedStaffType ? `/staff/${resolvedStaffType}` : null;
 }

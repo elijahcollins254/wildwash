@@ -46,6 +46,7 @@ export default function AuthInitializer() {
         username: user.name,
         phone: user.phone,
         role: user.role,
+        roles: user.roles,
         is_staff: user.is_staff,
         is_superuser: user.is_superuser,
         staff_type: user.staff_type,

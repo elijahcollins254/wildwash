@@ -4,6 +4,7 @@ import { signIn, signOut, getSession } from 'next-auth/react';
 import { AppDispatch } from '@/redux/store';
 import { setAuth, logout } from '@/redux/features/authSlice';
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
+import { hasUserRole } from '@/lib/userRoles';
 
 /**
  * Unified authentication helper using NextAuth for all auth methods
@@ -89,6 +90,7 @@ export const phonePasswordLogin = async (
       username: user.name,
       phone: user.phone,
       role: user.role,
+      roles: user.roles,
       is_staff: user.is_staff,
       is_superuser: user.is_superuser,
       staff_type: user.staff_type,
@@ -102,14 +104,14 @@ export const phonePasswordLogin = async (
 
     // Determine redirect based on user role
     const role = user.role;
-    const staffDashboardPath = getStaffDashboardPath(role, user.staff_type);
+    const staffDashboardPath = getStaffDashboardPath(role, user.staff_type, user.roles);
     let redirectUrl = '/';
 
-    if (userData.is_superuser || role === 'admin') {
+    if (userData.is_superuser || hasUserRole(role, user.roles, 'admin')) {
       redirectUrl = '/admin';
     } else if (staffDashboardPath) {
       redirectUrl = staffDashboardPath;
-    } else if (role === 'rider') {
+    } else if (hasUserRole(role, user.roles, 'rider')) {
       redirectUrl = '/rider';
     } else if (userData.is_staff || role === 'staff') {
       console.error('[UnifiedAuth] Staff account has no supported staff_type');
@@ -176,6 +178,7 @@ export const syncSessionToRedux = async (dispatch: AppDispatch): Promise<boolean
       username: user.name,
       phone: user.phone,
       role: user.role,
+      roles: user.roles,
       is_staff: user.is_staff,
       is_superuser: user.is_superuser,
       staff_type: user.staff_type,

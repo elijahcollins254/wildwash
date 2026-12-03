@@ -33,6 +33,7 @@ export type User = {
   first_name?: string;
   last_name?: string;
   role?: string;
+  roles?: string[];
   location?: string;
   is_staff?: boolean;
   is_superuser?: boolean;

@@ -3,6 +3,7 @@ import { persistAuthState, clearAuthState } from '@/lib/auth';
 
 export interface User {
 	role?: string;
+	roles?: string[];
 	username?: string;
 	[key: string]: any;
 }

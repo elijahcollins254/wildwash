@@ -10,6 +10,7 @@ import type { RootState } from '@/redux/store';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import { useRiderOrderNotifications } from '@/lib/hooks/useRiderOrderNotifications';
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
+import { hasUserRole } from '@/lib/userRoles';
 import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaCloud, FaFolder, FaPlus, FaSmile, FaTruck, FaMoneyBillWave } from 'react-icons/fa';
 import { Handshake } from 'lucide-react';
@@ -19,6 +20,7 @@ export default function NavBar() {
   const dispatch = useDispatch();
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const userRoles = useSelector((state: RootState) => state.auth.user?.roles);
   const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
   const staffType = useSelector((state: RootState) => state.auth.user?.staff_type);
   const userName = useSelector((state: RootState) => state.auth.user?.username);
@@ -32,9 +34,9 @@ export default function NavBar() {
   const appsRef = useRef<HTMLButtonElement>(null);
   const appsDropdownRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
-  const isRider = userRole === 'rider';
-  const isAdmin = isAuthenticated && (userRole === 'admin' || isSuperuser === true);
-  const staffDashboardPath = getStaffDashboardPath(userRole, staffType);
+  const isRider = hasUserRole(userRole, userRoles, 'rider');
+  const isAdmin = isAuthenticated && (hasUserRole(userRole, userRoles, 'admin') || isSuperuser === true);
+  const staffDashboardPath = getStaffDashboardPath(userRole, staffType, userRoles);
   const isWasher = staffDashboardPath === '/staff/washer';
   const isFolder = staffDashboardPath === '/staff/folder';
   const isFumigator = staffDashboardPath === '/staff/fumigator';
@@ -236,7 +238,7 @@ export default function NavBar() {
                           Your Orders
                         </Link>
                       )}
-                      {userRole === 'admin' && (
+                      {isAdmin && (
                         <>
                           <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
                           <Link
@@ -312,7 +314,7 @@ export default function NavBar() {
                           </Link>
                         </>
                       )}
-                      {userRole === 'rider' && (
+                      {isRider && (
                         <>
                           <div className="border-t border-slate-200 dark:border-slate-700 my-1"></div>
                           <Link
@@ -440,7 +442,7 @@ export default function NavBar() {
             )}
 
             {/* Admin Dashboard - only for admin users */}
-            {userRole === 'admin' && (
+            {isAdmin && (
               <Link
                 href="/admin"
                 className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-yellow-50 to-yellow-100 dark:from-yellow-900/30 dark:to-yellow-800/30 hover:from-yellow-100 hover:to-yellow-200 dark:hover:from-yellow-900/50 dark:hover:to-yellow-800/50 transition-colors group"

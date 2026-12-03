@@ -60,6 +60,7 @@ const authOptions: NextAuthOptions = {
             name: `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.username,
             phone: data.user.phone,
             role: data.user.role,
+            roles: data.user.roles,
             staff_type: data.user.staff_type,
             is_staff: data.user.is_staff,
             is_superuser: data.user.is_superuser,
@@ -108,6 +109,7 @@ const authOptions: NextAuthOptions = {
             name: `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.username,
             phone: data.user.phone,
             role: data.user.role,
+            roles: data.user.roles,
             staff_type: data.user.staff_type,
             is_staff: data.user.is_staff,
             is_superuser: data.user.is_superuser,
@@ -156,6 +158,7 @@ const authOptions: NextAuthOptions = {
             name: `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.username,
             phone: data.user.phone,
             role: data.user.role,
+            roles: data.user.roles,
             staff_type: data.user.staff_type,
             is_staff: data.user.is_staff,
             is_superuser: data.user.is_superuser,
@@ -201,6 +204,7 @@ const authOptions: NextAuthOptions = {
           user.id = String(data.user.id);
           (user as any).phone = data.user.phone;
           (user as any).role = data.user.role;
+          (user as any).roles = data.user.roles;
           (user as any).token = data.token;
           (user as any).staff_type = data.user.staff_type;
           (user as any).is_staff = data.user.is_staff;
@@ -223,6 +227,7 @@ const authOptions: NextAuthOptions = {
         token.id = user.id;
         (token as any).phone = (user as any).phone;
         (token as any).role = (user as any).role;
+        (token as any).roles = (user as any).roles;
         (token as any).token = (user as any).token;
         (token as any).staff_type = (user as any).staff_type;
         (token as any).is_staff = (user as any).is_staff;
@@ -238,6 +243,7 @@ const authOptions: NextAuthOptions = {
         (session.user as any).id = token.id as string;
         (session.user as any).phone = (token as any).phone;
         (session.user as any).role = (token as any).role;
+        (session.user as any).roles = (token as any).roles;
         (session.user as any).token = (token as any).token;
         (session.user as any).staff_type = (token as any).staff_type;
         (session.user as any).is_staff = (token as any).is_staff;

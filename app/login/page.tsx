@@ -9,6 +9,7 @@ import { phonePasswordLogin, googleLogin } from "@/lib/api/unifiedAuthHelpers";
 import { Spinner } from "@/components";
 import type { RootState } from "@/redux/store";
 import { getStaffDashboardPath } from "@/lib/staffRoutes";
+import { hasUserRole } from "@/lib/userRoles";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -59,16 +60,16 @@ export default function LoginPage() {
       
       // Otherwise redirect based on user role
       const role = user.role;
-      const staffDashboardPath = getStaffDashboardPath(role, user.staff_type);
+      const staffDashboardPath = getStaffDashboardPath(role, user.staff_type, user.roles);
       console.log('[LoginPage] Redirecting based on role:', role);
       
-      if (user.is_superuser || role === 'admin') {
+      if (user.is_superuser || hasUserRole(role, user.roles, 'admin')) {
         console.log('[LoginPage] Redirecting to /admin');
         router.push('/admin');
       } else if (staffDashboardPath) {
         console.log('[LoginPage] Redirecting to', staffDashboardPath);
         router.push(staffDashboardPath);
-      } else if (role === 'rider') {
+      } else if (hasUserRole(role, user.roles, 'rider')) {
         console.log('[LoginPage] Redirecting to /rider');
         router.push('/rider');
       } else if (user.is_staff || role === 'staff') {

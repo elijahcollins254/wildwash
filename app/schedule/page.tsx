@@ -41,6 +41,12 @@ type ScheduledOrder = {
   automatic_reminder_last_error: string;
   rating_request_sent_at?: string | null;
   rating_request_last_error?: string;
+  customer_rating?: {
+    rating: number;
+    feedback: string;
+    created_at: string;
+    updated_at: string;
+  } | null;
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -100,7 +106,20 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
       order.rating_request_sent_at === null ||
       typeof order.rating_request_sent_at === 'string') &&
     (order.rating_request_last_error === undefined ||
-      typeof order.rating_request_last_error === 'string')
+      typeof order.rating_request_last_error === 'string') &&
+    (order.customer_rating === undefined ||
+      order.customer_rating === null ||
+      (
+        typeof order.customer_rating === 'object' &&
+        'rating' in order.customer_rating &&
+        'feedback' in order.customer_rating &&
+        'created_at' in order.customer_rating &&
+        'updated_at' in order.customer_rating &&
+        typeof order.customer_rating.rating === 'number' &&
+        typeof order.customer_rating.feedback === 'string' &&
+        typeof order.customer_rating.created_at === 'string' &&
+        typeof order.customer_rating.updated_at === 'string'
+      ))
   );
 }
 
@@ -120,6 +139,7 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
       typeof value.rating_request_sent_at === 'string' ? value.rating_request_sent_at : null,
     rating_request_last_error:
       typeof value.rating_request_last_error === 'string' ? value.rating_request_last_error : '',
+    customer_rating: value.customer_rating ?? null,
   };
 }
 
@@ -935,6 +955,33 @@ function ScheduleCalendar() {
                                     <MessageSquareText className="h-3.5 w-3.5" />
                                     {ratingSendingId === order.id ? 'Sending…' : 'Send rating SMS'}
                                   </button>
+                                )}
+                              </div>
+                            )}
+                            {order.customer_rating && (
+                              <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/20">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                    Customer rating
+                                  </p>
+                                  <p
+                                    className="shrink-0 text-sm font-bold text-amber-600 dark:text-amber-400"
+                                    aria-label={`${order.customer_rating.rating} out of 5 stars`}
+                                  >
+                                    {'★'.repeat(order.customer_rating.rating)}
+                                    <span className="ml-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+                                      {order.customer_rating.rating}/5
+                                    </span>
+                                  </p>
+                                </div>
+                                {order.customer_rating.feedback ? (
+                                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-700 dark:text-slate-200">
+                                    {order.customer_rating.feedback}
+                                  </p>
+                                ) : (
+                                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                    No written comment.
+                                  </p>
                                 )}
                               </div>
                             )}

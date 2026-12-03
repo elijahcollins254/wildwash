@@ -88,6 +88,7 @@ type User = {
   first_name?: string;
   last_name?: string;
   role?: string;
+  roles?: string[];
   staff_type?: string;
   service_location?: number | null;
   location?: string;
@@ -2709,7 +2710,7 @@ function AssignRiderButton({ order, users, onAssign }: { order: Order; users: Us
   // Filter riders: by role='rider', or by is_staff=true (fallback for older data)
   // Only include if is_active is not explicitly false (allow null/undefined as active)
   const availableRiders = users.filter(u => 
-    (u.role === 'rider' || (u.is_staff && u.role !== 'customer')) && 
+    (u.role === 'rider' || u.roles?.includes('rider') || (u.is_staff && u.role !== 'customer')) &&
     u.is_active !== false
   );
 
@@ -2768,7 +2769,7 @@ function InlineAssignWasherButton({
   const [error, setError] = useState<string | null>(null);
 
   const availableWashers = users.filter((user) => (
-    (user.role === 'washer' || user.staff_type === 'washer')
+    (user.role === 'washer' || user.roles?.includes('washer') || user.staff_type === 'washer')
     && user.is_active !== false
     && user.id != null
     && Number(user.service_location) === Number(order.raw?.service_location?.id ?? order.raw?.service_location)
@@ -2840,7 +2841,7 @@ function InlineAssignRiderButton({ order, users, onAssign }: { order: Order; use
   // Filter riders: by role='rider', or by is_staff=true (fallback for older data)
   // Only include if is_active is not explicitly false (allow null/undefined as active)
   const availableRiders = users.filter(u => 
-    (u.role === 'rider' || (u.is_staff && u.role !== 'customer')) && 
+    (u.role === 'rider' || u.roles?.includes('rider') || (u.is_staff && u.role !== 'customer')) &&
     u.is_active !== false
   );
 

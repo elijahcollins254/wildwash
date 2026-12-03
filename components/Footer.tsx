@@ -9,7 +9,7 @@ import { Handshake } from 'lucide-react';
 
 export default function Footer() {
   const user = useSelector((state: RootState) => state.auth.user);
-  const staffDashboardPath = getStaffDashboardPath(user?.role, user?.staff_type);
+  const staffDashboardPath = getStaffDashboardPath(user?.role, user?.staff_type, user?.roles);
 
   return (
     <footer className="bg-white dark:bg-[#071025] border-t border-slate-200 dark:border-slate-800">
