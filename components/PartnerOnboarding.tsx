@@ -6,14 +6,23 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
+  BriefcaseBusiness,
   Building2,
   Check,
   CheckCircle2,
+  FileCheck2,
+  HardHat,
+  Image as ImageIcon,
   Loader2,
+  LockKeyhole,
   MapPin,
+  ShieldCheck,
+  UploadCloud,
   UserRound,
   WashingMachine,
 } from 'lucide-react';
+import Image from 'next/image';
 import { useDispatch } from 'react-redux';
 import RouteGuard from '@/components/RouteGuard';
 import { client } from '@/lib/api/client';
@@ -90,6 +99,148 @@ const EMPTY_FORM: ApplicationForm = {
   pickup_latitude: '',
   pickup_longitude: '',
 };
+
+const MAX_SOURCE_ID_BYTES = 20 * 1024 * 1024;
+const MAX_COMPRESSED_ID_BYTES = 400 * 1024;
+const ID_IMAGE_MAX_DIMENSION = 1600;
+const LAUNDRY_BUSINESS_TYPES = new Set(['Laundry shop', 'Home-based laundry']);
+const FIELD_CLASS = 'mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900';
+const TEXTAREA_CLASS = 'mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900';
+
+function decodeImage(file: File): Promise<HTMLImageElement> {
+  const imageUrl = URL.createObjectURL(file);
+  return new Promise((resolve, reject) => {
+    const image = new window.Image();
+    image.onload = () => {
+      URL.revokeObjectURL(imageUrl);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(imageUrl);
+      reject(new Error('This image could not be opened. Try saving it as a JPEG or PNG and upload it again.'));
+    };
+    image.src = imageUrl;
+  });
+}
+
+function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Your browser could not optimize this image. Try another photo.'));
+    }, 'image/jpeg', quality);
+  });
+}
+
+async function optimizeIdImage(file: File): Promise<File> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Use a JPEG, PNG, or WebP image for each side of your ID.');
+  }
+  if (file.size > MAX_SOURCE_ID_BYTES) {
+    throw new Error('Choose an ID photo that is 20 MB or smaller.');
+  }
+
+  const image = await decodeImage(file);
+  if (image.width * image.height > 25_000_000) {
+    throw new Error('Each ID image must be 25 megapixels or smaller.');
+  }
+
+  const baseScale = Math.min(1, ID_IMAGE_MAX_DIMENSION / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Image processing is not available in this browser.');
+
+  for (const scale of [1, 0.85, 0.7, 0.55]) {
+    canvas.width = Math.max(1, Math.round(image.width * baseScale * scale));
+    canvas.height = Math.max(1, Math.round(image.height * baseScale * scale));
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    for (const quality of [0.84, 0.76, 0.68]) {
+      const blob = await canvasToJpeg(canvas, quality);
+      if (blob.size <= MAX_COMPRESSED_ID_BYTES) {
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'id-document';
+        return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
+      }
+    }
+  }
+
+  throw new Error('This photo is still too large after optimization. Try a clearer, closer photo in good lighting.');
+}
+
+function formatFileSize(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function IdImageUploadCard({
+  side,
+  file,
+  processing,
+  disabled,
+  onSelect,
+}: {
+  side: 'Front' | 'Back';
+  file: File | null;
+  processing: boolean;
+  disabled: boolean;
+  onSelect: (file: File | undefined) => void;
+}): React.ReactElement {
+  const [previewUrl, setPreviewUrl] = useState('');
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return (
+    <label className="group flex min-h-32 cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4 transition hover:border-blue-400 hover:bg-blue-50/50 focus-within:ring-4 focus-within:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950/60 dark:hover:border-blue-700 dark:hover:bg-blue-950/20">
+      {previewUrl ? (
+        <Image
+          src={previewUrl}
+          alt={`${side} side of selected ID`}
+          width={112}
+          height={72}
+          unoptimized
+          className="h-[72px] w-28 shrink-0 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+        />
+      ) : (
+        <span className="flex h-[72px] w-28 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 dark:border-slate-700 dark:bg-slate-900">
+          <ImageIcon size={25} strokeWidth={1.7} />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-slate-900 dark:text-white">{side} of ID</span>
+        <span className="mt-1 block break-words text-xs leading-5 text-slate-500 dark:text-slate-400">
+          {processing ? 'Optimizing image for secure upload…' : file ? `Ready to upload · ${formatFileSize(file.size)}` : 'JPEG, PNG or WebP · tap to choose a photo'}
+        </span>
+        {!processing && (
+          <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+            {file ? <FileCheck2 size={14} /> : <UploadCloud size={14} />}
+            {file ? 'Replace photo' : 'Choose photo'}
+          </span>
+        )}
+      </span>
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={disabled}
+        onChange={(event) => {
+          const selectedFile = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          onSelect(selectedFile);
+        }}
+        className="sr-only"
+        aria-label={`Upload ${side.toLowerCase()} of ID`}
+      />
+    </label>
+  );
+}
 
 function getApplications(data: unknown): PartnerApplication[] {
   if (Array.isArray(data)) return data as PartnerApplication[];
@@ -289,6 +440,7 @@ export default function PartnerOnboarding(): React.ReactElement {
   const [locationError, setLocationError] = useState('');
   const [frontIdImage, setFrontIdImage] = useState<File | null>(null);
   const [backIdImage, setBackIdImage] = useState<File | null>(null);
+  const [processingImage, setProcessingImage] = useState<'front' | 'back' | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -316,7 +468,9 @@ export default function PartnerOnboarding(): React.ReactElement {
           location: latestApplication?.location ?? profile.location ?? '',
           pickup_address: latestApplication?.pickup_address ?? profile.pickup_address ?? '',
           service_area: latestApplication?.service_area ?? profile.service_area ?? '',
-          machine_count: String((latestApplication?.machine_count ?? profile.machine_count) || 1),
+          machine_count: LAUNDRY_BUSINESS_TYPES.has(latestApplication?.business_type ?? profile.business_type ?? '')
+            ? String((latestApplication?.machine_count ?? profile.machine_count) || 1)
+            : '0',
           pickup_latitude: latestApplication ? latestApplication.pickup_latitude ?? '' : profile.pickup_latitude == null ? '' : String(profile.pickup_latitude),
           pickup_longitude: latestApplication ? latestApplication.pickup_longitude ?? '' : profile.pickup_longitude == null ? '' : String(profile.pickup_longitude),
         }));
@@ -341,30 +495,32 @@ export default function PartnerOnboarding(): React.ReactElement {
     setError('');
   };
 
-  const selectIdImage = (file: File | undefined, setImage: (file: File | null) => void) => {
+  const selectIdImage = async (
+    file: File | undefined,
+    side: 'front' | 'back',
+    setImage: (file: File | null) => void,
+  ) => {
     if (!file) {
       setImage(null);
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setImage(null);
-      setError('Use a JPEG, PNG, or WebP image for each side of your ID.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setImage(null);
-      setError('Each ID image must be 5 MB or smaller.');
-      return;
-    }
-    setImage(file);
+    setProcessingImage(side);
     setError('');
+    try {
+      setImage(await optimizeIdImage(file));
+    } catch (imageError) {
+      setImage(null);
+      setError(imageError instanceof Error ? imageError.message : 'Unable to optimize this ID photo.');
+    } finally {
+      setProcessingImage(null);
+    }
   };
 
   const validateStep = (): boolean => {
     const requiredByStep: (keyof ApplicationForm)[][] = [
       ['first_name', 'last_name', 'phone', 'email'],
       ['business_name', 'business_type'],
-      ['location', 'pickup_address', 'service_area', 'machine_count'],
+      ['location', 'pickup_address', 'service_area'],
       [],
       [],
     ];
@@ -373,7 +529,8 @@ export default function PartnerOnboarding(): React.ReactElement {
       setError('Please complete all required fields before continuing.');
       return false;
     }
-    if (step === 2 && (!Number.isInteger(Number(form.machine_count)) || Number(form.machine_count) < 1)) {
+    if (step === 2 && LAUNDRY_BUSINESS_TYPES.has(form.business_type)
+      && (!Number.isInteger(Number(form.machine_count)) || Number(form.machine_count) < 1)) {
       setError('Enter at least one washing machine.');
       return false;
     }
@@ -410,6 +567,11 @@ export default function PartnerOnboarding(): React.ReactElement {
       setStep(3);
       return;
     }
+    if (processingImage) {
+      setError('Wait for your ID photo to finish optimizing before submitting.');
+      setStep(3);
+      return;
+    }
     if (!accepted) {
       setError('Please confirm the information is accurate before submitting.');
       return;
@@ -429,7 +591,10 @@ export default function PartnerOnboarding(): React.ReactElement {
       const submitted = await client.post('/users/partner-applications/', applicationData);
       setApplication(submitted);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Unable to submit your application.');
+      const message = submitError instanceof Error ? submitError.message : 'Unable to submit your application.';
+      setError(/413/.test(message)
+        ? 'The server rejected the upload even after photo optimization. Please try again later or contact support so the upload limit can be checked.'
+        : message);
     } finally {
       setSubmitting(false);
     }
@@ -439,9 +604,45 @@ export default function PartnerOnboarding(): React.ReactElement {
 
   return (
     <RouteGuard>
-      <main className="min-h-[calc(100vh-160px)] bg-slate-50 px-3 py-5 dark:bg-slate-950 sm:px-6 sm:py-10">
-        <div className="mx-auto max-w-xl">
-          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/20">
+      <main className="min-h-[calc(100vh-160px)] bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-blue-100/70 via-slate-50 to-slate-100 px-3 py-5 dark:from-blue-950/30 dark:via-slate-950 dark:to-slate-950 sm:px-6 sm:py-10">
+        <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:items-start">
+          <aside className="overflow-hidden rounded-3xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-300/40 dark:shadow-black/30 sm:p-8 lg:sticky lg:top-8">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-100">
+              <ShieldCheck size={14} /> Wild Wash partner network
+            </div>
+            <h1 className="mt-6 max-w-md text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
+              Grow your service business with a better way to work.
+            </h1>
+            <p className="mt-4 max-w-md text-sm leading-6 text-slate-300">
+              Join a verified network for home and business services. Complete your profile and our team will review your application.
+            </p>
+
+            <div className="mt-7 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+              {[
+                { icon: BriefcaseBusiness, title: 'Many service types', detail: 'One place to register your business' },
+                { icon: BadgeCheck, title: 'Verified onboarding', detail: 'Clear identity and business checks' },
+                { icon: HardHat, title: 'Ready for real work', detail: 'Share your coverage and capacity' },
+              ].map(({ icon: Icon, title, detail }) => (
+                <div key={title} className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-3.5">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-200">
+                    <Icon size={18} />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-semibold">{title}</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-slate-400">{detail}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-7 flex items-center gap-3 border-t border-white/10 pt-5 text-xs leading-5 text-slate-400">
+              <LockKeyhole size={16} className="shrink-0 text-emerald-300" />
+              Your identity documents are handled securely and reviewed only for verification.
+            </div>
+          </aside>
+
+          <div className="min-w-0">
+          <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xl shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/20">
             {application && application.status !== 'rejected' ? (
               <section className="px-6 py-10 text-center sm:px-10">
                 <div className={`mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full ${application.status === 'approved' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'}`}>
@@ -482,12 +683,12 @@ export default function PartnerOnboarding(): React.ReactElement {
               <>
                 <header className="border-b border-slate-100 px-5 pb-5 pt-6 dark:border-slate-800 sm:px-8">
                   <div className="mb-5 flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
-                      <WashingMachine size={23} />
+                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-lg shadow-blue-900/15">
+                      <WashingMachine size={22} />
                     </span>
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">Wild Wash</p>
-                      <h1 className="text-lg font-bold text-slate-900 dark:text-white">Become a laundry partner</h1>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-700 dark:text-blue-300">Partner registration</p>
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white">Create your business profile</h2>
                     </div>
                   </div>
                   <div className="mb-3 flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -504,7 +705,7 @@ export default function PartnerOnboarding(): React.ReactElement {
                   >
                     <div className="h-full rounded-full bg-blue-600 transition-all duration-300" style={{ width: `${progress}%` }} />
                   </div>
-                  <div className="mt-4 grid grid-cols-4 gap-1">
+                  <div className="mt-4 grid grid-cols-5 gap-1">
                     {STEPS.map((item, index) => {
                       const StepIcon = item.icon;
                       return (
@@ -548,16 +749,16 @@ export default function PartnerOnboarding(): React.ReactElement {
                   {step === 0 && (
                     <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <label className="text-sm font-medium text-slate-700 dark:text-slate-200">First name
-                        <input autoComplete="given-name" value={form.first_name} onChange={(event) => update('first_name', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required />
+                        <input autoComplete="given-name" value={form.first_name} onChange={(event) => update('first_name', event.target.value)} className={FIELD_CLASS} required />
                       </label>
                       <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Last name
-                        <input autoComplete="family-name" value={form.last_name} onChange={(event) => update('last_name', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required />
+                        <input autoComplete="family-name" value={form.last_name} onChange={(event) => update('last_name', event.target.value)} className={FIELD_CLASS} required />
                       </label>
                       <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Phone number
-                        <input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => update('phone', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required />
+                        <input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => update('phone', event.target.value)} className={FIELD_CLASS} required />
                       </label>
                       <label className="text-sm font-medium text-slate-700 dark:text-slate-200">Email address
-                        <input type="email" autoComplete="email" value={form.email} onChange={(event) => update('email', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required />
+                        <input type="email" autoComplete="email" value={form.email} onChange={(event) => update('email', event.target.value)} className={FIELD_CLASS} required />
                       </label>
                     </div>
                   )}
@@ -565,19 +766,58 @@ export default function PartnerOnboarding(): React.ReactElement {
                   {step === 1 && (
                     <div className="mt-6 space-y-4">
                       <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Business or laundry name
-                        <input autoComplete="organization" value={form.business_name} onChange={(event) => update('business_name', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" placeholder="e.g. Fresh & Fold Laundry" required />
+                        <input autoComplete="organization" value={form.business_name} onChange={(event) => update('business_name', event.target.value)} className={FIELD_CLASS} placeholder="e.g. Fresh & Fold Laundry" required />
                       </label>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Business type
-                        <select value={form.business_type} onChange={(event) => update('business_type', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required>
-                          <option value="">Select a business type</option>
-                          <option value="Laundry shop">Laundry shop</option>
-                          <option value="Home-based laundry">Home-based laundry</option>
-                          <option value="Hotel or hospitality">Hotel or hospitality</option>
-                          <option value="Other">Other</option>
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Primary service category
+                        <select value={form.business_type} onChange={(event) => {
+                          const businessType = event.target.value;
+                          update('business_type', businessType);
+                          update('machine_count', LAUNDRY_BUSINESS_TYPES.has(businessType) ? (Number(form.machine_count) > 0 ? form.machine_count : '1') : '0');
+                        }} className={FIELD_CLASS} required>
+                          <option value="">Select your primary service</option>
+                          <optgroup label="Cleaning and laundry">
+                            <option value="Laundry shop">Laundry shop</option>
+                            <option value="Home-based laundry">Home-based laundry</option>
+                            <option value="Residential cleaning">Residential cleaning</option>
+                            <option value="Commercial cleaning">Commercial cleaning</option>
+                            <option value="Carpet and upholstery cleaning">Carpet and upholstery cleaning</option>
+                            <option value="Window and facade cleaning">Window and facade cleaning</option>
+                          </optgroup>
+                          <optgroup label="Repairs and maintenance">
+                            <option value="Plumbing">Plumbing</option>
+                            <option value="Electrical services">Electrical services</option>
+                            <option value="Appliance repair">Appliance repair</option>
+                            <option value="HVAC and refrigeration">HVAC and refrigeration</option>
+                            <option value="Handyman services">Handyman services</option>
+                            <option value="Carpentry and furniture assembly">Carpentry and furniture assembly</option>
+                            <option value="Painting and decorating">Painting and decorating</option>
+                            <option value="Roofing and waterproofing">Roofing and waterproofing</option>
+                            <option value="Flooring and tiling">Flooring and tiling</option>
+                            <option value="Home renovation and construction">Home renovation and construction</option>
+                          </optgroup>
+                          <optgroup label="Installation and specialist services">
+                            <option value="Solar installation">Solar installation</option>
+                            <option value="Security and CCTV installation">Security and CCTV installation</option>
+                            <option value="Internet and network installation">Internet and network installation</option>
+                            <option value="Smart home installation">Smart home installation</option>
+                            <option value="Doors, locks and glazing">Doors, locks and glazing</option>
+                            <option value="Pest control and fumigation">Pest control and fumigation</option>
+                          </optgroup>
+                          <optgroup label="Moving and property services">
+                            <option value="Moving and relocation">Moving and relocation</option>
+                            <option value="Packing and storage">Packing and storage</option>
+                            <option value="Gardening and landscaping">Gardening and landscaping</option>
+                            <option value="Pool maintenance">Pool maintenance</option>
+                            <option value="Waste collection">Waste collection</option>
+                            <option value="Water delivery">Water delivery</option>
+                            <option value="Hotel or hospitality">Hotel or hospitality</option>
+                            <option value="Other home service">Other home service</option>
+                          </optgroup>
                         </select>
                       </label>
-                      <div className="rounded-xl bg-blue-50 p-4 text-sm leading-5 text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-                        You’ll be able to update these details from your partner profile after approval.
+                      <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-sm leading-5 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+                        <BriefcaseBusiness size={18} className="mt-0.5 shrink-0" />
+                        <span>Choose the service that best describes your business. If you provide several services, select your primary category.</span>
                       </div>
                     </div>
                   )}
@@ -585,20 +825,27 @@ export default function PartnerOnboarding(): React.ReactElement {
                   {step === 2 && (
                     <div className="mt-6 space-y-4">
                       <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Town or area
-                        <input autoComplete="address-level2" value={form.location} onChange={(event) => update('location', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" placeholder="e.g. Westlands, Nairobi" required />
+                        <input autoComplete="address-level2" value={form.location} onChange={(event) => update('location', event.target.value)} className={FIELD_CLASS} placeholder="e.g. Westlands, Nairobi" required />
                       </label>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Laundry / pickup address
-                        <textarea autoComplete="street-address" rows={2} value={form.pickup_address} onChange={(event) => update('pickup_address', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base dark:border-slate-700 dark:bg-slate-950" placeholder="Building, street and any directions" required />
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Business / service address
+                        <textarea autoComplete="street-address" rows={2} value={form.pickup_address} onChange={(event) => update('pickup_address', event.target.value)} className={TEXTAREA_CLASS} placeholder="Building, street and any directions" required />
                       </label>
                       <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Areas you can serve
-                        <textarea rows={2} value={form.service_area} onChange={(event) => update('service_area', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base dark:border-slate-700 dark:bg-slate-950" placeholder="List neighbourhoods or nearby areas" required />
+                        <textarea rows={2} value={form.service_area} onChange={(event) => update('service_area', event.target.value)} className={TEXTAREA_CLASS} placeholder="List neighbourhoods or nearby areas" required />
                       </label>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Number of washing machines
-                        <input type="number" min="1" step="1" value={form.machine_count} onChange={(event) => update('machine_count', event.target.value)} className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" required />
-                      </label>
+                      {LAUNDRY_BUSINESS_TYPES.has(form.business_type) ? (
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Number of washing machines
+                          <input type="number" min="1" step="1" value={form.machine_count} onChange={(event) => update('machine_count', event.target.value)} className={FIELD_CLASS} required />
+                        </label>
+                      ) : (
+                        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                          <BriefcaseBusiness size={18} className="mt-0.5 shrink-0 text-blue-600 dark:text-blue-300" />
+                          <span>Your service coverage and business location help our team understand where your services are available.</span>
+                        </div>
+                      )}
                       <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                         <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Map pin <span className="font-normal text-slate-500">(optional)</span></p>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{captureLocation ? `${form.pickup_latitude}, ${form.pickup_longitude}` : 'A pin helps us find your laundry location.'}</p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{captureLocation ? `${form.pickup_latitude}, ${form.pickup_longitude}` : 'A pin helps us locate your business or service base.'}</p>
                         <button type="button" onClick={useCurrentLocation} className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-blue-200 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-300 dark:hover:bg-blue-950/40">
                           <MapPin size={16} className="mr-2" /> Use my current location
                         </button>
@@ -609,17 +856,26 @@ export default function PartnerOnboarding(): React.ReactElement {
 
                   {step === 3 && (
                     <div className="mt-6 space-y-4">
-                      <p className="rounded-xl bg-blue-50 p-4 text-sm leading-5 text-blue-900 dark:bg-blue-950/40 dark:text-blue-200">
-                        ID photos are securely stored for partner verification and can only be viewed by authorized reviewers. JPEG, PNG, or WebP; maximum 5 MB each.
+                      <p className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-sm leading-5 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+                        <LockKeyhole size={17} className="mt-0.5 shrink-0" />
+                        <span>ID photos are securely stored for partner verification and can only be viewed by authorized reviewers. Choose JPEG, PNG, or WebP images up to 20 MB; they are optimized on your device before upload.</span>
                       </p>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Front of ID
-                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectIdImage(event.target.files?.[0], setFrontIdImage)} className="mt-1.5 block min-h-12 w-full rounded-xl border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-950" required />
-                        {frontIdImage && <span className="mt-1 block text-xs text-slate-500">{frontIdImage.name}</span>}
-                      </label>
-                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Back of ID
-                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectIdImage(event.target.files?.[0], setBackIdImage)} className="mt-1.5 block min-h-12 w-full rounded-xl border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-950" required />
-                        {backIdImage && <span className="mt-1 block text-xs text-slate-500">{backIdImage.name}</span>}
-                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <IdImageUploadCard
+                          side="Front"
+                          file={frontIdImage}
+                          processing={processingImage === 'front'}
+                          disabled={processingImage !== null}
+                          onSelect={(file) => void selectIdImage(file, 'front', setFrontIdImage)}
+                        />
+                        <IdImageUploadCard
+                          side="Back"
+                          file={backIdImage}
+                          processing={processingImage === 'back'}
+                          disabled={processingImage !== null}
+                          onSelect={(file) => void selectIdImage(file, 'back', setBackIdImage)}
+                        />
+                      </div>
                     </div>
                   )}
 
@@ -629,7 +885,8 @@ export default function PartnerOnboarding(): React.ReactElement {
                         ['Contact', `${form.first_name} ${form.last_name} · ${form.phone} · ${form.email}`],
                         ['Business', `${form.business_name} · ${form.business_type}`],
                         ['Location', `${form.location} · ${form.pickup_address}`],
-                        ['Service area', `${form.service_area} · ${form.machine_count} machine(s)`],
+                        ['Service area', `${form.service_area}${LAUNDRY_BUSINESS_TYPES.has(form.business_type) ? ` · ${form.machine_count} machine(s)` : ''}`],
+                        ['Identity documents', frontIdImage && backIdImage ? `Front and back attached · ${formatFileSize(frontIdImage.size)} + ${formatFileSize(backIdImage.size)}` : 'Both sides required'],
                       ].map(([label, value]) => (
                         <div key={label} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
@@ -666,6 +923,7 @@ export default function PartnerOnboarding(): React.ReactElement {
           <p className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400">
             Already a partner? <button type="button" onClick={() => router.push('/staff/washer')} className="font-semibold text-blue-700 hover:underline dark:text-blue-300">Open your dashboard</button>
           </p>
+        </div>
         </div>
       </main>
     </RouteGuard>

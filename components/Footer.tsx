@@ -42,6 +42,12 @@ export default function Footer() {
               <Link href="/privacy" className="hover:underline">Privacy</Link>
               <Link href="/delete-account" className="hover:underline">Request data or account deletion</Link>
             </div>
+            <span>
+              Engineered by{' '}
+              <a href="https://cache.co.ke" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                Cache Industries
+              </a>
+            </span>
           </div>
           <div className="flex-1 hidden md:block"></div>
         </div>

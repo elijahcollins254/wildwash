@@ -602,7 +602,7 @@ function ScheduleCalendar() {
                       </select>
                     </label>
                     <label className="block">
-                      <span className="mb-1.5 block text-sm font-medium">Reminder message</span>
+                      <span className="mb-1.5 block text-sm font-medium">Extra reminder message (optional)</span>
                       <textarea
                         maxLength={1600}
                         rows={3}
@@ -610,11 +610,11 @@ function ScheduleCalendar() {
                         onChange={(event) =>
                           setForm((current) => ({ ...current, reminder_message: event.target.value }))
                         }
-                        placeholder="Leave blank to use the default reminder with the service, date and time."
+                        placeholder="Optional note, e.g. Our driver will call when nearby. The service, date, time and address link are included automatically."
                         className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                       />
                       <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                        {form.reminder_message.length}/1600 characters
+                        Sent together with the service, date, time, and a request to enter an address for efficient, on-time service. {form.reminder_message.length}/1600 characters
                       </span>
                     </label>
                   </div>
