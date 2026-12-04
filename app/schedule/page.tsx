@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import RouteGuard from '@/components/RouteGuard';
 import { client } from '@/lib/api/client';
 import {
@@ -16,6 +17,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Route as RouteIcon,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -780,15 +782,25 @@ function ScheduleCalendar() {
                     {selectedDate ? formatDate(fromDateKey(selectedDate), { weekday: 'long', month: 'long', day: 'numeric' }) : 'Loading…'}
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openNewOrderForm(selectedDate)}
-                  disabled={scheduleLoading || saving}
-                  aria-label="Add order to selected day"
-                  className="rounded-xl bg-red-50 p-2.5 text-red-600 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950"
-                >
-                  <Plus className="h-5 w-5" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/schedule/map?date=${selectedDate}`}
+                    aria-label={`Plan route for ${selectedDate}`}
+                    title="Plan this day's route"
+                    className="rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-red-950"
+                  >
+                    <RouteIcon className="h-5 w-5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => openNewOrderForm(selectedDate)}
+                    disabled={scheduleLoading || saving}
+                    aria-label="Add order to selected day"
+                    className="rounded-xl bg-red-50 p-2.5 text-red-600 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950"
+                  >
+                    <Plus className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
               <div className="mt-4 flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
                 {([
