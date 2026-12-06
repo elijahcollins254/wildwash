@@ -19,6 +19,7 @@ import {
   Plus,
   Route as RouteIcon,
   RotateCcw,
+  Search,
   X,
 } from 'lucide-react';
 
@@ -52,6 +53,7 @@ type ScheduledOrder = {
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
+type SearchStatusFilter = 'all' | 'uncompleted' | 'completed';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const REMINDER_LEAD_OPTIONS = [
@@ -156,11 +158,34 @@ function formatReminderSentAt(value: string): string {
     : formatDate(date, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function getSearchableValues(value: unknown): string[] {
+  if (value === null || value === undefined) return [];
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return [String(value)];
+  }
+  if (Array.isArray(value)) return value.flatMap(getSearchableValues);
+  if (typeof value === 'object') return Object.values(value).flatMap(getSearchableValues);
+  return [];
+}
+
+function getScheduledOrderSearchText(order: ScheduledOrder): string {
+  const statusText = order.completed ? 'completed done' : 'uncompleted incomplete scheduled pending';
+  return [...getSearchableValues(order), statusText, formatDate(fromDateKey(order.date), {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })].join(' ').toLocaleLowerCase();
+}
+
 function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchStatusFilter, setSearchStatusFilter] = useState<SearchStatusFilter>('all');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   const [postponingId, setPostponingId] = useState<number | null>(null);
@@ -260,6 +285,17 @@ function ScheduleCalendar() {
         .sort((a, b) => a.time.localeCompare(b.time)),
     [filter, orders, selectedDate],
   );
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return orders
+      .filter((order) => {
+        if (searchStatusFilter === 'completed') return order.completed;
+        if (searchStatusFilter === 'uncompleted') return !order.completed;
+        return true;
+      })
+      .filter((order) => !query || getScheduledOrderSearchText(order).includes(query))
+      .sort((a, b) => b.date.localeCompare(a.date) || a.time.localeCompare(b.time));
+  }, [orders, searchQuery, searchStatusFilter]);
 
   const upcomingCount = orders.filter((order) => !order.completed).length;
   const completedCount = orders.filter((order) => order.completed).length;
@@ -267,6 +303,18 @@ function ScheduleCalendar() {
   function changeMonth(amount: number) {
     if (!visibleMonth) return;
     setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + amount, 1));
+  }
+
+  function openSearchResult(order: ScheduledOrder) {
+    setSelectedDate(order.date);
+    setVisibleMonth(fromDateKey(order.date));
+    setSearchOpen(false);
+    window.setTimeout(() => {
+      document.getElementById('selected-day-schedule')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 0);
   }
 
   function openNewOrderForm(date = selectedDate || toDateKey(new Date())) {
@@ -450,6 +498,143 @@ function ScheduleCalendar() {
             <p className="text-sm text-slate-500 dark:text-slate-400">Completed</p>
             <p className="mt-1 text-2xl font-bold text-emerald-600">{completedCount}</p>
           </div>
+        </div>
+
+        <div
+          className="relative z-30 mb-6"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setSearchOpen(false);
+            }
+          }}
+        >
+          <label htmlFor="schedule-order-search" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Search scheduled orders
+          </label>
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              id="schedule-order-search"
+              type="search"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setSearchOpen(false);
+                if (event.key === 'Enter' && searchResults[0]) {
+                  event.preventDefault();
+                  openSearchResult(searchResults[0]);
+                }
+              }}
+              placeholder="Search service, customer, phone, location, reference, date…"
+              autoComplete="off"
+              aria-expanded={searchOpen}
+              aria-controls="schedule-order-search-results"
+              className="h-12 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-4 text-sm text-slate-900 shadow-sm outline-none placeholder:text-slate-400 focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+          </div>
+
+          {searchOpen && (
+            <section
+              id="schedule-order-search-results"
+              aria-label="Scheduled order search results"
+              className="absolute left-0 right-0 top-full mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {searchResults.length} {searchResults.length === 1 ? 'order' : 'orders'}
+                </p>
+                <div className="flex gap-1" role="group" aria-label="Filter search results by completion status">
+                  {([
+                    ['all', 'All'],
+                    ['uncompleted', 'Uncompleted'],
+                    ['completed', 'Completed'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={searchStatusFilter === value}
+                      onClick={() => setSearchStatusFilter(value)}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                        searchStatusFilter === value
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {scheduleLoading ? (
+                <p className="p-4 text-sm text-slate-500">Loading scheduled orders…</p>
+              ) : searchResults.length === 0 ? (
+                <p className="p-4 text-sm text-slate-500 dark:text-slate-400">
+                  No orders match this search and status filter.
+                </p>
+              ) : (
+                <ul className="max-h-[min(60vh,28rem)] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+                  {searchResults.map((order) => (
+                    <li key={order.id}>
+                      <button
+                        type="button"
+                        onClick={() => openSearchResult(order)}
+                        className="block w-full px-3 py-3 text-left transition hover:bg-slate-50 focus-visible:bg-red-50 focus-visible:outline-none dark:hover:bg-slate-800 dark:focus-visible:bg-red-950/30 sm:px-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                              {order.title}
+                            </span>
+                            <span className="mt-0.5 block truncate text-xs text-slate-600 dark:text-slate-300">
+                              {order.customer || 'Customer not named'}
+                              {order.reference ? ` · Ref: ${order.reference}` : ''}
+                              {` · ${formatDate(fromDateKey(order.date), {
+                                weekday: 'short',
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                              })} at ${order.time}`}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                            order.completed
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                          }`}>
+                            {order.completed ? 'Completed' : 'Uncompleted'}
+                          </span>
+                        </div>
+                        <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                          {order.phone && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="h-3 w-3" /> {order.phone}
+                            </span>
+                          )}
+                          {(order.location || (order.location_latitude !== null && order.location_longitude !== null)) && (
+                            <span className="inline-flex min-w-0 items-center gap-1">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              <span className="truncate">
+                                {order.location || `${order.location_latitude}, ${order.location_longitude}`}
+                              </span>
+                            </span>
+                          )}
+                          {order.reminder_message && <span>Note: {order.reminder_message}</span>}
+                          {order.customer_rating && <span>Rating: {order.customer_rating.rating}/5</span>}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                Search includes order/service details, customer, phone, location, reference, date, reminders, and feedback. Select a result to open that day.
+              </p>
+            </section>
+          )}
         </div>
 
         {error && !showForm && (
@@ -773,7 +958,7 @@ function ScheduleCalendar() {
             </div>
           </section>
 
-          <aside className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <aside id="selected-day-schedule" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="border-b border-slate-100 px-5 py-5 dark:border-slate-800">
               <div className="flex items-start justify-between gap-3">
                 <div>
