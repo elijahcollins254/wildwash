@@ -60,7 +60,7 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
     const hasRequiredRole = 
       (requireAdmin && isAdmin) ||
       (requireRider && (hasUserRole(userRole, userRoles, 'rider') || isAdmin)) ||
-      (requireStaff && staffRoles.some(role => hasUserRole(userRole, userRoles, role)));
+      (requireStaff && (isAdmin || staffRoles.some(role => hasUserRole(userRole, userRoles, role))));
     console.log('Role check:', { requireAdmin, requireRider, requireStaff, userRole, hasRequiredRole });
 
     if (requireAdmin || requireRider || requireStaff) {
@@ -91,7 +91,7 @@ export default function RouteGuard({ children, requireAdmin = false, requireRide
   if (
     (requireAdmin && !isAdmin) ||
     (requireRider && !hasUserRole(userRole, userRoles, 'rider') && !isAdmin) ||
-    (requireStaff && !['staff', 'washer', 'folder', 'fumigator', 'rider'].some(role => hasUserRole(userRole, userRoles, role)))
+    (requireStaff && !isAdmin && !['staff', 'washer', 'folder', 'fumigator', 'rider'].some(role => hasUserRole(userRole, userRoles, role)))
   ) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] dark:from-[#071025] dark:via-[#041022] dark:to-[#011018]">

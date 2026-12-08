@@ -64,6 +64,7 @@ type LaundryOrder = {
     final_total?: number | null;
     paid_amount?: number;
     remaining_amount?: number;
+    payable_amount?: number;
   };
   rider_name?: string | null;
   pickup_rider?: { first_name?: string; last_name?: string; username?: string } | null;
@@ -155,13 +156,14 @@ function getLocationId(user: UserInfo | null) {
 
 function isLaundryManager(user: UserInfo | null) {
   if (!user) return false;
+  const hasRiderRole = hasUserRole(user.role, user.roles, "rider");
   return Boolean(
     user.is_superuser
-    || (user.is_staff && !hasUserRole(user.role, user.roles, "rider"))
+    || (user.is_staff && !hasRiderRole)
     || hasUserRole(user.role, user.roles, "admin")
     || hasUserRole(user.role, user.roles, "staff")
     || ["washer", "folder", "fumigator"].some((role) =>
-      hasUserRole(user.role, user.roles, role) || user.staff_type === role
+      hasUserRole(user.role, user.roles, role) || (!hasRiderRole && user.staff_type === role)
     )
   );
 }
@@ -177,6 +179,8 @@ export default function LaundryPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sendingLink, setSendingLink] = useState<"payment" | "rating" | null>(null);
+  const [recordingCash, setRecordingCash] = useState(false);
+  const [cashAmount, setCashAmount] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
@@ -256,6 +260,7 @@ export default function LaundryPage() {
       payment_method: order.payment_method || "",
       description: order.description || "",
     });
+    setCashAmount(String(order.payment_summary?.payable_amount ?? order.price ?? ""));
     setError("");
     setNotice("");
   };
@@ -320,6 +325,7 @@ export default function LaundryPage() {
         customer_name: updated.customer_name || detailDraft.customer_name,
         customer_phone: updated.customer_phone || detailDraft.customer_phone,
       });
+      setCashAmount(String(updated.payment_summary?.payable_amount ?? updated.price ?? ""));
       setOrders((current) => current.map((order) => order.code === selected.code ? updated : order));
       setNotice("Order details saved.");
     } catch (saveError) {
@@ -341,6 +347,29 @@ export default function LaundryPage() {
       setError(sendError instanceof Error ? sendError.message : "Unable to send the SMS.");
     } finally {
       setSendingLink(null);
+    }
+  };
+
+  const recordCashPayment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) return;
+    setRecordingCash(true);
+    setError("");
+    setNotice("");
+    const recordedAmount = Number(cashAmount);
+    try {
+      const response = await client.post(
+        `/orders/laundry/${encodeURIComponent(selected.code)}/cash-payment/`,
+        { amount: Number(cashAmount) },
+      );
+      setSelected(response.order);
+      setOrders((current) => current.map((order) => order.code === selected.code ? response.order : order));
+      setCashAmount(String(response.order.payment_summary?.payable_amount ?? ""));
+      setNotice(`Cash payment of ${money(recordedAmount)} recorded.`);
+    } catch (paymentError) {
+      setError(paymentError instanceof Error ? paymentError.message : "Unable to record the cash payment.");
+    } finally {
+      setRecordingCash(false);
     }
   };
 
@@ -620,6 +649,17 @@ export default function LaundryPage() {
                     </div>
                     {notice && <p role="status" className="mt-3 text-sm text-emerald-700">{notice}</p>}
                   </div>
+
+                  <form onSubmit={recordCashPayment} className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
+                    <h3 className="font-semibold">Record cash received</h3>
+                    <p className="mt-1 text-sm text-slate-500">Record a full or partial cash payment against the outstanding balance.</p>
+                    <div className="mt-3 flex flex-wrap items-end gap-3">
+                      <Field label="Cash amount (KES)"><input required type="number" min="0.01" step="0.01" value={cashAmount} onChange={(event) => setCashAmount(event.target.value)} /></Field>
+                      <button type="submit" disabled={recordingCash || !cashAmount || Number(cashAmount) <= 0} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900">
+                        {recordingCash ? <LoaderCircle size={16} className="animate-spin" /> : <Wallet size={16} />} Record cash
+                      </button>
+                    </div>
+                  </form>
                 </>
               ) : (
                 <section className="rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
