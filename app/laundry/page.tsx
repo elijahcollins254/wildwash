@@ -1,23 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   CreditCard,
   LoaderCircle,
   MapPin,
   MessageSquareText,
-  Package,
   Plus,
   RefreshCw,
   Search,
   Send,
-  Shirt,
   Truck,
   UserRound,
   Wallet,
@@ -149,6 +148,13 @@ function dateLabel(value?: string) {
     : date.toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+function apiErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof TypeError && error.message === "Failed to fetch") {
+    return "Could not connect to the Wildwash API. Check your connection and retry.";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 function getLocationId(user: UserInfo | null) {
   if (typeof user?.service_location === "number") return user.service_location;
   return user?.service_location?.id;
@@ -173,6 +179,9 @@ export default function LaundryPage() {
   const authLoading = useSelector((state: RootState) => state.auth.isLoading);
   const manager = isLaundryManager(user);
   const riderView = !manager && hasUserRole(user?.role, user?.roles, "rider");
+  const canViewAnalytics = Boolean(
+    user?.is_superuser || hasUserRole(user?.role, user?.roles, "admin")
+  );
   const [orders, setOrders] = useState<LaundryOrder[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
   const [page, setPage] = useState(1);
@@ -199,12 +208,12 @@ export default function LaundryPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await client.get(`/orders/laundry/?page=${requestedPage}&page_size=100`);
+      const response = await client.get(`/orders/laundry/?page=${requestedPage}&page_size=25`);
       setOrders(listFrom<LaundryOrder>(response));
       setTotalOrders(Number(response?.count ?? 0));
       setPage(requestedPage);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load laundry orders.");
+      setError(apiErrorMessage(loadError, "Unable to load laundry orders."));
     } finally {
       setLoading(false);
     }
@@ -373,41 +382,46 @@ export default function LaundryPage() {
     }
   };
 
-  const pages = Math.max(1, Math.ceil(totalOrders / 100));
+  const pages = Math.max(1, Math.ceil(totalOrders / 25));
   const paidAmount = selected?.payment_summary?.paid_amount ?? 0;
   const balance = selected?.payment_summary?.remaining_amount;
   const customerPhone = selected ? phoneNumber(selected) : "";
 
   return (
     <RouteGuard requireStaff>
-      <main className="min-h-screen bg-[#f7f8f6] px-4 py-8 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-7 lg:px-10">
+      <main className="min-h-screen bg-[#f7f8f6] px-3 py-4 pb-24 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-6 md:pb-8 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                <Shirt size={14} /> Operations
-              </div>
-              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Laundry orders</h1>
-              <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
-                Track each order from collection through laundry and delivery.
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Laundry orders</h1>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {riderView ? "Your assigned pickups and deliveries." : "Work queue · open an order to update it."}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              {canViewAnalytics && (
+                <Link
+                  href="/laundry/admin"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                >
+                  <BarChart3 size={15} /> Analytics
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => void loadOrders(page)}
                 disabled={loading}
-                className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold shadow-sm transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
               >
-                <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Refresh
+                <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
               </button>
               {manager && (
                 <button
                   type="button"
                   onClick={() => void openCreate()}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 text-xs font-semibold text-white hover:bg-emerald-800"
                 >
-                  <Plus size={17} /> New order
+                  <Plus size={15} /> New
                 </button>
               )}
             </div>
@@ -416,50 +430,40 @@ export default function LaundryPage() {
           {(error || notice) && (
             <div
               role={error ? "alert" : "status"}
-              className={`mb-5 flex items-start justify-between gap-4 rounded-xl border px-4 py-3 text-sm ${
+              className={`mb-3 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
                 error
                   ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
                   : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
               }`}
             >
               <span>{error || notice}</span>
-              <button type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>
-                <X size={16} />
-              </button>
+              {error ? (
+                <button type="button" onClick={() => void loadOrders(page)} className="shrink-0 font-semibold underline">Retry</button>
+              ) : (
+                <button type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>
+                  <X size={15} />
+                </button>
+              )}
             </div>
           )}
 
-          <section className="mb-5 grid gap-3 sm:grid-cols-3">
-            <SummaryCard icon={<Package size={18} />} label="Orders on this page" value={String(orders.length)} />
-            <SummaryCard
-              icon={<Clock3 size={18} />}
-              label="In progress on this page"
-              value={String(orders.filter((order) => !["delivered", "cancelled"].includes(order.status)).length)}
-            />
-            <SummaryCard
-              icon={<Check size={18} />}
-              label="Total orders"
-              value={totalOrders.toLocaleString("en-KE")}
-            />
-          </section>
-
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-col gap-3 border-b border-slate-100 p-4 dark:border-slate-800 md:flex-row md:items-center md:justify-between">
-              <div className="relative w-full md:max-w-sm">
+            <div className="flex items-center gap-2 border-b border-slate-100 p-2.5 dark:border-slate-800">
+              <div className="relative min-w-0 flex-1 md:max-w-sm">
                 <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search customer, order or address"
+                  placeholder="Find order or customer"
                   aria-label="Search laundry orders"
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-2 text-xs outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950"
                 />
               </div>
               <select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value)}
                 aria-label="Filter by order status"
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="h-9 max-w-36 rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-950 sm:max-w-none"
               >
                 <option value="all">All statuses</option>
                 {STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -467,87 +471,97 @@ export default function LaundryPage() {
             </div>
 
             {loading ? (
-              <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-500">
-                <LoaderCircle className="animate-spin" size={20} /> Loading laundry orders…
+              <div className="flex min-h-40 items-center justify-center gap-2 text-xs text-slate-500">
+                <LoaderCircle className="animate-spin" size={17} /> Loading orders…
               </div>
             ) : filteredOrders.length === 0 ? (
-              <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
-                <Package size={30} className="mb-3 text-slate-300" />
-                <p className="font-semibold">No orders found</p>
-                <p className="mt-1 text-sm text-slate-500">Try another search or status filter.</p>
+              <div className="flex min-h-36 flex-col items-center justify-center px-6 text-center">
+                <p className="text-sm font-semibold">No orders found</p>
+                <p className="mt-1 text-xs text-slate-500">Try another search or status.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[860px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-950/60">
-                    <tr>
-                      <th className="px-5 py-3 font-semibold">Order / customer</th>
-                      <th className="px-5 py-3 font-semibold">Collection</th>
-                      <th className="px-5 py-3 font-semibold">Delivery</th>
-                      {manager && <th className="px-5 py-3 font-semibold">Payment</th>}
-                      <th className="px-5 py-3 font-semibold">Status</th>
-                      <th className="px-5 py-3 font-semibold">Placed</th>
-                      <th className="px-5 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredOrders.map((order) => (
-                      <tr key={order.id} className="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                        <td className="px-5 py-4">
-                          <button type="button" onClick={() => openOrder(order)} className="text-left">
-                            <span className="block font-semibold text-emerald-800 hover:underline dark:text-emerald-300">{order.code}</span>
-                            <span className="mt-1 block text-slate-700 dark:text-slate-300">{displayName(order)}</span>
-                            <span className="mt-0.5 block text-xs text-slate-500">{phoneNumber(order) || "No phone"}</span>
-                          </button>
-                        </td>
-                        <td className="max-w-56 px-5 py-4 text-slate-600 dark:text-slate-300">
-                          <div className="flex gap-2"><ArrowDownLeft size={15} className="mt-0.5 shrink-0 text-emerald-700" /><span className="line-clamp-2">{order.pickup_address || "—"}</span></div>
-                        </td>
-                        <td className="max-w-56 px-5 py-4 text-slate-600 dark:text-slate-300">
-                          <div className="flex gap-2"><ArrowUpRight size={15} className="mt-0.5 shrink-0 text-blue-700" /><span className="line-clamp-2">{order.dropoff_address || "—"}</span></div>
-                        </td>
-                        {manager && (
-                          <td className="px-5 py-4">
-                            <span className="block font-medium">{order.is_paid ? "Paid" : money(order.payment_summary?.remaining_amount ?? order.price)}</span>
-                            <span className="mt-1 block text-xs text-slate-500">{order.payment_method || "Unpaid"}</span>
-                          </td>
-                        )}
-                        <td className="px-5 py-4"><StatusPill status={order.status} /></td>
-                        <td className="whitespace-nowrap px-5 py-4 text-slate-500">{dateLabel(order.created_at)}</td>
-                        <td className="px-5 py-4">
-                          <button
-                            type="button"
-                            onClick={() => openOrder(order)}
-                            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                          >
-                            Details
-                          </button>
-                        </td>
+              <>
+                <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+                  {filteredOrders.map((order) => (
+                    <button
+                      key={order.id}
+                      type="button"
+                      onClick={() => openOrder(order)}
+                      className="block w-full px-3 py-2.5 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                          {order.code} <span className="font-normal text-slate-500">· {displayName(order)}</span>
+                        </span>
+                        <StatusPill status={order.status} />
+                      </span>
+                      <span className="mt-1.5 block truncate text-xs text-slate-600 dark:text-slate-300">
+                        {order.pickup_address || "Pickup not set"} <span className="px-1 text-slate-400">→</span> {order.dropoff_address || "Delivery not set"}
+                      </span>
+                      <span className="mt-1 block text-[11px] text-slate-500">
+                        {phoneNumber(order) || "No phone"}{manager ? ` · ${order.is_paid ? "Paid" : money(order.payment_summary?.remaining_amount ?? order.price)}` : ""}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[700px] text-left text-xs">
+                    <thead className="bg-slate-50 uppercase tracking-wide text-slate-500 dark:bg-slate-950/60">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">Order / customer</th>
+                        <th className="px-3 py-2 font-semibold">Route</th>
+                        <th className="px-3 py-2 font-semibold">Status</th>
+                        {manager && <th className="px-3 py-2 font-semibold">Payment</th>}
+                        <th className="px-3 py-2 font-semibold">Placed</th>
+                        <th className="px-3 py-2" />
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredOrders.map((order) => (
+                        <tr key={order.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                          <td className="px-3 py-2">
+                            <button type="button" onClick={() => openOrder(order)} className="text-left">
+                              <span className="block font-semibold text-emerald-800 dark:text-emerald-300">{order.code}</span>
+                              <span className="mt-0.5 block text-slate-600 dark:text-slate-300">{displayName(order)} · {phoneNumber(order) || "No phone"}</span>
+                            </button>
+                          </td>
+                          <td className="max-w-80 px-3 py-2 text-slate-600 dark:text-slate-300">
+                            <span className="block truncate">{order.pickup_address || "Pickup not set"}</span>
+                            <span className="mt-0.5 block truncate text-slate-500">→ {order.dropoff_address || "Delivery not set"}</span>
+                          </td>
+                          <td className="px-3 py-2"><StatusPill status={order.status} /></td>
+                          {manager && <td className="px-3 py-2">{order.is_paid ? "Paid" : money(order.payment_summary?.remaining_amount ?? order.price)}</td>}
+                          <td className="whitespace-nowrap px-3 py-2 text-slate-500">{dateLabel(order.created_at)}</td>
+                          <td className="px-3 py-2">
+                            <button type="button" onClick={() => openOrder(order)} className="rounded-md border border-slate-200 px-2 py-1 font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Open</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
-            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm dark:border-slate-800">
-              <span className="text-slate-500">Page {page} of {pages} · {totalOrders} orders</span>
-              <div className="flex gap-2">
+            <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-800">
+              <span className="text-slate-500">{filteredOrders.length} shown · {totalOrders} total · {page}/{pages}</span>
+              <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={() => void loadOrders(Math.max(1, page - 1))}
                   disabled={loading || page <= 1}
-                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 disabled:opacity-40 dark:border-slate-700"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2 disabled:opacity-40 dark:border-slate-700"
                 >
-                  <ChevronLeft size={16} /> Previous
+                  <ChevronLeft size={14} /> Prev
                 </button>
                 <button
                   type="button"
                   onClick={() => void loadOrders(Math.min(pages, page + 1))}
                   disabled={loading || page >= pages}
-                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 disabled:opacity-40 dark:border-slate-700"
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2 disabled:opacity-40 dark:border-slate-700"
                 >
-                  Next <ChevronRight size={16} />
+                  Next <ChevronRight size={14} />
                 </button>
               </div>
             </div>
@@ -558,17 +572,17 @@ export default function LaundryPage() {
           <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50" onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelected(null);
           }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-2xl overflow-y-auto bg-white p-5 shadow-2xl dark:bg-slate-900 sm:p-7">
-              <div className="mb-6 flex items-start justify-between gap-4">
+            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-4 shadow-2xl dark:bg-slate-900 sm:p-5">
+              <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Order details</p>
-                  <h2 id="order-panel-title" className="mt-1 text-2xl font-bold">{selected.code}</h2>
-                  <div className="mt-2"><StatusPill status={selected.status} /></div>
+                  <h2 id="order-panel-title" className="mt-0.5 text-xl font-bold">{selected.code}</h2>
+                  <div className="mt-1"><StatusPill status={selected.status} /></div>
                 </div>
                 <button type="button" aria-label="Close order details" onClick={() => setSelected(null)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} /></button>
               </div>
 
-              <div className="mb-5 grid gap-3 sm:grid-cols-2">
+              <div className="mb-3 grid gap-2 sm:grid-cols-2">
                 <InfoCard icon={<UserRound size={17} />} label="Customer" value={displayName(selected)} />
                 <InfoCard icon={<MessageSquareText size={17} />} label="Phone" value={customerPhone || "Not provided"} />
                 <InfoCard icon={<ArrowDownLeft size={17} />} label="From" value={selected.pickup_address || "Not provided"} />
@@ -585,12 +599,12 @@ export default function LaundryPage() {
 
               {manager ? (
                 <>
-                  <form onSubmit={saveOrder} className="space-y-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
+                  <form onSubmit={saveOrder} className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <div className="flex items-center justify-between">
                       <h3 className="font-semibold">Update order</h3>
                       <span className="text-xs text-slate-500">Changes are saved to the order record</span>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
                       <Field label="Customer name"><input required value={detailDraft.customer_name} onChange={(event) => setDetailDraft({ ...detailDraft, customer_name: event.target.value })} /></Field>
                       <Field label="Customer phone"><input required type="tel" value={detailDraft.customer_phone} onChange={(event) => setDetailDraft({ ...detailDraft, customer_phone: event.target.value })} /></Field>
                       <Field label="Pickup address"><input required value={detailDraft.pickup_address} onChange={(event) => setDetailDraft({ ...detailDraft, pickup_address: event.target.value })} /></Field>
@@ -623,16 +637,16 @@ export default function LaundryPage() {
                     </div>
                   </form>
 
-                  <div className="mt-5 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-                    <h3 className="font-semibold">Customer messages</h3>
-                    <p className="mt-1 text-sm text-slate-500">Send a secure order/payment page or a post-delivery rating link by SMS.</p>
+                  <div className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <h3 className="text-sm font-semibold">Customer messages</h3>
+                    <p className="mt-1 text-xs text-slate-500">Send a payment page or post-delivery rating link by SMS.</p>
                     {!customerPhone && <p className="mt-3 text-sm text-amber-700">Add a customer phone number before sending a link.</p>}
-                    <div className="mt-4 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
                         disabled={!customerPhone || Boolean(sendingLink) || selected.is_paid}
                         onClick={() => void sendLink("payment")}
-                        className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                        className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
                       >
                         {sendingLink === "payment" ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
                         {selected.is_paid ? "Already paid" : "Send payment link"}
@@ -641,7 +655,7 @@ export default function LaundryPage() {
                         type="button"
                         disabled={!customerPhone || Boolean(sendingLink) || selected.status !== "delivered"}
                         onClick={() => void sendLink("rating")}
-                        className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                        className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
                       >
                         {sendingLink === "rating" ? <LoaderCircle size={16} className="animate-spin" /> : <MessageSquareText size={16} />}
                         Send rating link
@@ -650,10 +664,10 @@ export default function LaundryPage() {
                     {notice && <p role="status" className="mt-3 text-sm text-emerald-700">{notice}</p>}
                   </div>
 
-                  <form onSubmit={recordCashPayment} className="mt-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-                    <h3 className="font-semibold">Record cash received</h3>
-                    <p className="mt-1 text-sm text-slate-500">Record a full or partial cash payment against the outstanding balance.</p>
-                    <div className="mt-3 flex flex-wrap items-end gap-3">
+                  <form onSubmit={recordCashPayment} className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <h3 className="text-sm font-semibold">Record cash received</h3>
+                    <p className="mt-1 text-xs text-slate-500">Record full or partial payment against the balance.</p>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
                       <Field label="Cash amount (KES)"><input required type="number" min="0.01" step="0.01" value={cashAmount} onChange={(event) => setCashAmount(event.target.value)} /></Field>
                       <button type="submit" disabled={recordingCash || !cashAmount || Number(cashAmount) <= 0} className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900">
                         {recordingCash ? <LoaderCircle size={16} className="animate-spin" /> : <Wallet size={16} />} Record cash
@@ -675,7 +689,7 @@ export default function LaundryPage() {
                 </section>
               )}
 
-              <p className="mt-5 text-xs text-slate-400">Created {dateLabel(selected.created_at)}</p>
+              <p className="mt-3 text-[11px] text-slate-400">Created {dateLabel(selected.created_at)}</p>
             </section>
           </div>
         )}
@@ -751,15 +765,6 @@ export default function LaundryPage() {
   );
 }
 
-function SummaryCard({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{icon}</div>
-      <div><p className="text-xs text-slate-500">{label}</p><p className="mt-0.5 text-xl font-bold">{value}</p></div>
-    </div>
-  );
-}
-
 function StatusPill({ status }: { status: string }) {
   const tone = status === "delivered"
     ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
@@ -773,18 +778,18 @@ function StatusPill({ status }: { status: string }) {
 
 function InfoCard({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-100 p-3 dark:border-slate-800">
-      <p className="flex items-center gap-2 text-xs font-medium text-slate-500">{icon}{label}</p>
-      <p className="mt-1.5 break-words text-sm font-semibold">{value}</p>
+    <div className="rounded-lg border border-slate-100 p-2 dark:border-slate-800">
+      <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">{icon}{label}</p>
+      <p className="mt-1 break-words text-xs font-semibold">{value}</p>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block space-y-1.5 text-sm">
+    <label className="block space-y-1 text-xs">
       <span className="font-medium text-slate-700 dark:text-slate-300">{label}</span>
-      <div className="[&_input]:h-10 [&_input]:w-full [&_input]:rounded-lg [&_input]:border [&_input]:border-slate-200 [&_input]:bg-white [&_input]:px-3 [&_input]:outline-none focus-within:[&_input]:border-emerald-600 dark:[&_input]:border-slate-700 dark:[&_input]:bg-slate-950 [&_select]:h-10 [&_select]:w-full [&_select]:rounded-lg [&_select]:border [&_select]:border-slate-200 [&_select]:bg-white [&_select]:px-3 [&_select]:outline-none dark:[&_select]:border-slate-700 dark:[&_select]:bg-slate-950 [&_textarea]:w-full [&_textarea]:rounded-lg [&_textarea]:border [&_textarea]:border-slate-200 [&_textarea]:bg-white [&_textarea]:px-3 [&_textarea]:py-2 [&_textarea]:outline-none focus-within:[&_textarea]:border-emerald-600 dark:[&_textarea]:border-slate-700 dark:[&_textarea]:bg-slate-950">
+      <div className="[&_input]:h-9 [&_input]:w-full [&_input]:rounded-lg [&_input]:border [&_input]:border-slate-200 [&_input]:bg-white [&_input]:px-2.5 [&_input]:outline-none focus-within:[&_input]:border-emerald-600 dark:[&_input]:border-slate-700 dark:[&_input]:bg-slate-950 [&_select]:h-9 [&_select]:w-full [&_select]:rounded-lg [&_select]:border [&_select]:border-slate-200 [&_select]:bg-white [&_select]:px-2.5 [&_select]:outline-none dark:[&_select]:border-slate-700 dark:[&_select]:bg-slate-950 [&_textarea]:w-full [&_textarea]:rounded-lg [&_textarea]:border [&_textarea]:border-slate-200 [&_textarea]:bg-white [&_textarea]:px-2.5 [&_textarea]:py-1.5 [&_textarea]:outline-none focus-within:[&_textarea]:border-emerald-600 dark:[&_textarea]:border-slate-700 dark:[&_textarea]:bg-slate-950">
         {children}
       </div>
     </label>
