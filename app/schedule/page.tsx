@@ -20,6 +20,7 @@ import {
   Route as RouteIcon,
   RotateCcw,
   Search,
+  Users,
   X,
 } from 'lucide-react';
 
@@ -44,12 +45,28 @@ type ScheduledOrder = {
   automatic_reminder_last_error: string;
   rating_request_sent_at?: string | null;
   rating_request_last_error?: string;
+  assigned_staff: number[];
+  assigned_teams: number[];
   customer_rating?: {
     rating: number;
     feedback: string;
     created_at: string;
     updated_at: string;
   } | null;
+};
+
+type StaffOption = {
+  id: number;
+  name: string;
+  roles: string[];
+  staff_type: string;
+};
+
+type ScheduleTeam = {
+  id: number;
+  name: string;
+  members: number[];
+  member_details: StaffOption[];
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -65,6 +82,27 @@ const REMINDER_LEAD_OPTIONS = [
   { value: 60, label: '1 hour before' },
   { value: 0, label: 'At scheduled time' },
 ];
+
+function isStaffOption(value: unknown): value is StaffOption {
+  if (!value || typeof value !== 'object') return false;
+  const staff = value as Record<string, unknown>;
+  return typeof staff.id === 'number'
+    && typeof staff.name === 'string'
+    && Array.isArray(staff.roles)
+    && staff.roles.every((role) => typeof role === 'string')
+    && typeof staff.staff_type === 'string';
+}
+
+function isScheduleTeam(value: unknown): value is ScheduleTeam {
+  if (!value || typeof value !== 'object') return false;
+  const team = value as Record<string, unknown>;
+  return typeof team.id === 'number'
+    && typeof team.name === 'string'
+    && Array.isArray(team.members)
+    && team.members.every((id) => typeof id === 'number')
+    && Array.isArray(team.member_details)
+    && team.member_details.every(isStaffOption);
+}
 
 function toDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -111,6 +149,10 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
       typeof order.rating_request_sent_at === 'string') &&
     (order.rating_request_last_error === undefined ||
       typeof order.rating_request_last_error === 'string') &&
+    Array.isArray(order.assigned_staff) &&
+    order.assigned_staff.every((id) => typeof id === 'number') &&
+    Array.isArray(order.assigned_teams) &&
+    order.assigned_teams.every((id) => typeof id === 'number') &&
     (order.customer_rating === undefined ||
       order.customer_rating === null ||
       (
@@ -143,6 +185,8 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
       typeof value.rating_request_sent_at === 'string' ? value.rating_request_sent_at : null,
     rating_request_last_error:
       typeof value.rating_request_last_error === 'string' ? value.rating_request_last_error : '',
+    assigned_staff: value.assigned_staff,
+    assigned_teams: value.assigned_teams,
     customer_rating: value.customer_rating ?? null,
   };
 }
@@ -168,9 +212,17 @@ function getSearchableValues(value: unknown): string[] {
   return [];
 }
 
-function getScheduledOrderSearchText(order: ScheduledOrder): string {
+function getScheduledOrderSearchText(
+  order: ScheduledOrder,
+  staffOptions: StaffOption[],
+  teams: ScheduleTeam[],
+): string {
   const statusText = order.completed ? 'completed done' : 'uncompleted incomplete scheduled pending';
-  return [...getSearchableValues(order), statusText, formatDate(fromDateKey(order.date), {
+  const assignmentNames = [
+    ...order.assigned_staff.map((id) => staffOptions.find((staff) => staff.id === id)?.name ?? ''),
+    ...order.assigned_teams.map((id) => teams.find((team) => team.id === id)?.name ?? ''),
+  ];
+  return [...getSearchableValues(order), ...assignmentNames, statusText, formatDate(fromDateKey(order.date), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -180,6 +232,8 @@ function getScheduledOrderSearchText(order: ScheduledOrder): string {
 
 function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
+  const [teams, setTeams] = useState<ScheduleTeam[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [filter, setFilter] = useState<OrderFilter>('all');
@@ -207,18 +261,34 @@ function ScheduleCalendar() {
     automatic_reminder_enabled: false,
     reminder_lead_minutes: 1440,
     reminder_message: '',
+    assigned_staff: [] as number[],
+    assigned_teams: [] as number[],
   });
 
   useEffect(() => {
     let active = true;
-    client.get('/orders/scheduled/')
-      .then((payload: unknown) => {
+    Promise.all([
+      client.get('/orders/scheduled/'),
+      client.get('/orders/scheduled/assignees/'),
+      client.get('/orders/scheduled/teams/'),
+    ])
+      .then(([payload, staffPayload, teamPayload]: [unknown, unknown, unknown]) => {
         if (!Array.isArray(payload) || !payload.every(isScheduledOrder)) {
           throw new Error('The schedule API returned an invalid response.');
+        }
+        if (
+          !Array.isArray(staffPayload)
+          || !staffPayload.every(isStaffOption)
+          || !Array.isArray(teamPayload)
+          || !teamPayload.every(isScheduleTeam)
+        ) {
+          throw new Error('The schedule assignment API returned an invalid response.');
         }
         if (!active) return;
         const today = toDateKey(new Date());
         setOrders(payload.map(normalizeScheduledOrder));
+        setStaffOptions(staffPayload);
+        setTeams(teamPayload);
         setSelectedDate(today);
         setVisibleMonth(fromDateKey(today));
         setForm((current) => ({ ...current, date: today }));
@@ -293,9 +363,9 @@ function ScheduleCalendar() {
         if (searchStatusFilter === 'uncompleted') return !order.completed;
         return true;
       })
-      .filter((order) => !query || getScheduledOrderSearchText(order).includes(query))
+      .filter((order) => !query || getScheduledOrderSearchText(order, staffOptions, teams).includes(query))
       .sort((a, b) => b.date.localeCompare(a.date) || a.time.localeCompare(b.time));
-  }, [orders, searchQuery, searchStatusFilter]);
+  }, [orders, searchQuery, searchStatusFilter, staffOptions, teams]);
 
   const upcomingCount = orders.filter((order) => !order.completed).length;
   const completedCount = orders.filter((order) => order.completed).length;
@@ -330,6 +400,8 @@ function ScheduleCalendar() {
       automatic_reminder_enabled: false,
       reminder_lead_minutes: 1440,
       reminder_message: '',
+      assigned_staff: [],
+      assigned_teams: [],
     });
     setError('');
     setShowForm(true);
@@ -348,6 +420,8 @@ function ScheduleCalendar() {
       automatic_reminder_enabled: order.automatic_reminder_enabled,
       reminder_lead_minutes: order.reminder_lead_minutes,
       reminder_message: order.reminder_message,
+      assigned_staff: order.assigned_staff,
+      assigned_teams: order.assigned_teams,
     });
     setError('');
     setShowForm(true);
@@ -368,6 +442,8 @@ function ScheduleCalendar() {
         location: form.location.trim(),
         reference: form.reference.trim(),
         reminder_message: form.reminder_message.trim(),
+        assigned_staff: form.assigned_staff,
+        assigned_teams: form.assigned_teams,
       };
       const saved = normalizeScheduledOrder(
         editingOrderId === null
@@ -391,6 +467,8 @@ function ScheduleCalendar() {
         reminder_message: '',
         automatic_reminder_enabled: false,
         reminder_lead_minutes: 1440,
+        assigned_staff: [],
+        assigned_teams: [],
         date: saved.date,
       }));
       setEditingOrderId(null);
@@ -489,6 +567,19 @@ function ScheduleCalendar() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 dark:bg-slate-950 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Schedule</h1>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Assign visits to staff or teams.</p>
+          </div>
+          <Link
+            href="/schedule/teams"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Users className="h-4 w-4" />
+            Manage teams
+          </Link>
+        </div>
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <p className="text-sm text-slate-500 dark:text-slate-400">Scheduled orders</p>
@@ -747,6 +838,64 @@ function ScheduleCalendar() {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
+              <section className="sm:col-span-2 grid gap-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700 sm:grid-cols-2" aria-label="Assign staff and teams">
+                <div>
+                  <h3 className="text-sm font-semibold">Assign teams</h3>
+                  <p className="mb-2 mt-1 text-xs text-slate-500 dark:text-slate-400">Every member of a selected team can see this order.</p>
+                  {teams.length ? (
+                    <div className="max-h-36 space-y-2 overflow-y-auto">
+                      {teams.map((team) => (
+                        <label key={team.id} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={form.assigned_teams.includes(team.id)}
+                            onChange={(event) => setForm((current) => ({
+                              ...current,
+                              assigned_teams: event.target.checked
+                                ? [...current.assigned_teams, team.id]
+                                : current.assigned_teams.filter((id) => id !== team.id),
+                            }))}
+                            className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                          />
+                          <span>{team.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">No teams yet.</p>
+                  )}
+                  <Link href="/schedule/teams" className="mt-2 inline-block text-xs font-semibold text-red-600 hover:underline dark:text-red-400">
+                    Create or edit teams
+                  </Link>
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">Assign individual staff</h3>
+                  <p className="mb-2 mt-1 text-xs text-slate-500 dark:text-slate-400">Staff assigned here can see this order even if they are not on a selected team.</p>
+                  {staffOptions.length ? (
+                    <div className="max-h-36 space-y-2 overflow-y-auto">
+                      {staffOptions.map((staff) => (
+                        <label key={staff.id} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={form.assigned_staff.includes(staff.id)}
+                            onChange={(event) => setForm((current) => ({
+                              ...current,
+                              assigned_staff: event.target.checked
+                                ? [...current.assigned_staff, staff.id]
+                                : current.assigned_staff.filter((id) => id !== staff.id),
+                            }))}
+                            className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                          />
+                          <span>{staff.name}</span>
+                          <span className="text-xs capitalize text-slate-500">{staff.roles.join(', ')}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">No active staff accounts found.</p>
+                  )}
+                </div>
+              </section>
               <div className="sm:col-span-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                 <label className="flex items-start gap-3">
                   <input
@@ -1078,6 +1227,26 @@ function ScheduleCalendar() {
                               )}
                               {order.reference && <span>Ref: {order.reference}</span>}
                             </div>
+                            {(order.assigned_teams.length > 0 || order.assigned_staff.length > 0) && (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {order.assigned_teams.map((teamId) => {
+                                  const team = teams.find((item) => item.id === teamId);
+                                  return team ? (
+                                    <span key={`team-${teamId}`} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                                      <Users className="h-3 w-3" /> {team.name}
+                                    </span>
+                                  ) : null;
+                                })}
+                                {order.assigned_staff.map((staffId) => {
+                                  const staff = staffOptions.find((item) => item.id === staffId);
+                                  return staff ? (
+                                    <span key={`staff-${staffId}`} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                      {staff.name}
+                                    </span>
+                                  ) : null;
+                                })}
+                              </div>
+                            )}
                             {(order.location ||
                               order.location_latitude !== null ||
                               order.location_longitude !== null) && (

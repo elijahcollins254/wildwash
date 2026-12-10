@@ -245,7 +245,11 @@ export default function ProfilePage() {
     try {
       const roundedPickupPosition = pickupPosition ? roundPickupPosition(pickupPosition) : null;
       const data = await client.patch('/users/me/', {
-        ...formData,
+        first_name: formData.first_name,
+        last_name: formData.last_name,
+        phone: formData.phone,
+        location: formData.location,
+        pickup_address: formData.pickup_address,
         pickup_latitude: roundedPickupPosition?.[0] ?? null,
         pickup_longitude: roundedPickupPosition?.[1] ?? null,
       });
