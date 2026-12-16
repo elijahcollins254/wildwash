@@ -41,11 +41,13 @@ type ScheduledOrder = {
   automatic_reminder_enabled: boolean;
   reminder_lead_minutes: number;
   reminder_message: string;
+  reminder_template: number | null;
   reminder_sent_at: string | null;
   automatic_reminder_sent_at: string | null;
   automatic_reminder_last_error: string;
   rating_request_sent_at?: string | null;
   rating_request_last_error?: string;
+  rating_template: number | null;
   assigned_staff: number[];
   assigned_teams: number[];
   customer_rating?: {
@@ -68,6 +70,16 @@ type ScheduleTeam = {
   name: string;
   members: number[];
   member_details: StaffOption[];
+};
+
+type ScheduleMessageTemplate = {
+  id: number;
+  name: string;
+  category: 'reminder' | 'rating';
+  message: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 };
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
@@ -103,6 +115,18 @@ function isScheduleTeam(value: unknown): value is ScheduleTeam {
     && team.members.every((id) => typeof id === 'number')
     && Array.isArray(team.member_details)
     && team.member_details.every(isStaffOption);
+}
+
+function isScheduleMessageTemplate(value: unknown): value is ScheduleMessageTemplate {
+  if (!value || typeof value !== 'object') return false;
+  const template = value as Record<string, unknown>;
+  return typeof template.id === 'number'
+    && typeof template.name === 'string'
+    && (template.category === 'reminder' || template.category === 'rating')
+    && typeof template.message === 'string'
+    && typeof template.is_active === 'boolean'
+    && typeof template.created_at === 'string'
+    && typeof template.updated_at === 'string';
 }
 
 function toDateKey(date: Date): string {
@@ -154,6 +178,8 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     order.assigned_staff.every((id) => typeof id === 'number') &&
     Array.isArray(order.assigned_teams) &&
     order.assigned_teams.every((id) => typeof id === 'number') &&
+    (order.reminder_template === null || typeof order.reminder_template === 'number') &&
+    (order.rating_template === null || typeof order.rating_template === 'number') &&
     (order.customer_rating === undefined ||
       order.customer_rating === null ||
       (
@@ -188,6 +214,8 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
       typeof value.rating_request_last_error === 'string' ? value.rating_request_last_error : '',
     assigned_staff: value.assigned_staff,
     assigned_teams: value.assigned_teams,
+    reminder_template: value.reminder_template,
+    rating_template: value.rating_template,
     customer_rating: value.customer_rating ?? null,
   };
 }
@@ -235,6 +263,7 @@ function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [teams, setTeams] = useState<ScheduleTeam[]>([]);
+  const [messageTemplates, setMessageTemplates] = useState<ScheduleMessageTemplate[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [filter, setFilter] = useState<OrderFilter>('all');
@@ -263,6 +292,8 @@ function ScheduleCalendar() {
     automatic_reminder_enabled: false,
     reminder_lead_minutes: 1440,
     reminder_message: '',
+    reminder_template: null as number | null,
+    rating_template: null as number | null,
     assigned_staff: [] as number[],
     assigned_teams: [] as number[],
   });
@@ -273,8 +304,9 @@ function ScheduleCalendar() {
       client.get('/orders/scheduled/'),
       client.get('/orders/scheduled/assignees/'),
       client.get('/orders/scheduled/teams/'),
+      client.get('/orders/scheduled/message-templates/'),
     ])
-      .then(([payload, staffPayload, teamPayload]: [unknown, unknown, unknown]) => {
+      .then(([payload, staffPayload, teamPayload, templatesPayload]: [unknown, unknown, unknown, unknown]) => {
         if (!Array.isArray(payload) || !payload.every(isScheduledOrder)) {
           throw new Error('The schedule API returned an invalid response.');
         }
@@ -283,14 +315,17 @@ function ScheduleCalendar() {
           || !staffPayload.every(isStaffOption)
           || !Array.isArray(teamPayload)
           || !teamPayload.every(isScheduleTeam)
+          || !Array.isArray(templatesPayload)
+          || !templatesPayload.every(isScheduleMessageTemplate)
         ) {
-          throw new Error('The schedule assignment API returned an invalid response.');
+          throw new Error('The schedule configuration API returned an invalid response.');
         }
         if (!active) return;
         const today = toDateKey(new Date());
         setOrders(payload.map(normalizeScheduledOrder));
         setStaffOptions(staffPayload);
         setTeams(teamPayload);
+        setMessageTemplates(templatesPayload);
         setSelectedDate(today);
         setVisibleMonth(fromDateKey(today));
         setForm((current) => ({ ...current, date: today }));
@@ -394,6 +429,8 @@ function ScheduleCalendar() {
       automatic_reminder_enabled: false,
       reminder_lead_minutes: 1440,
       reminder_message: '',
+      reminder_template: null,
+      rating_template: null,
       assigned_staff: [],
       assigned_teams: [],
     });
@@ -414,6 +451,8 @@ function ScheduleCalendar() {
       automatic_reminder_enabled: order.automatic_reminder_enabled,
       reminder_lead_minutes: order.reminder_lead_minutes,
       reminder_message: order.reminder_message,
+      reminder_template: order.reminder_template,
+      rating_template: order.rating_template,
       assigned_staff: order.assigned_staff,
       assigned_teams: order.assigned_teams,
     });
@@ -436,6 +475,8 @@ function ScheduleCalendar() {
         location: form.location.trim(),
         reference: form.reference.trim(),
         reminder_message: form.reminder_message.trim(),
+        reminder_template: form.reminder_template,
+        rating_template: form.rating_template,
         assigned_staff: form.assigned_staff,
         assigned_teams: form.assigned_teams,
       };
@@ -459,6 +500,8 @@ function ScheduleCalendar() {
         location: '',
         reference: '',
         reminder_message: '',
+        reminder_template: null,
+        rating_template: null,
         automatic_reminder_enabled: false,
         reminder_lead_minutes: 1440,
         assigned_staff: [],
@@ -596,6 +639,13 @@ function ScheduleCalendar() {
           >
             <Users className="h-4 w-4" />
             Manage teams
+          </Link>
+          <Link
+            href="/schedule/templates"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <MessageSquareText className="h-4 w-4" />
+            SMS templates
           </Link>
         </div>
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -908,6 +958,32 @@ function ScheduleCalendar() {
                   )}
                 </div>
               </section>
+              <label className="sm:col-span-2 block">
+                <span className="mb-1.5 block text-sm font-medium">Reminder message template (optional)</span>
+                <select
+                  value={form.reminder_template ?? ''}
+                  onChange={(event) => setForm((current) => ({
+                    ...current,
+                    reminder_template: event.target.value ? Number(event.target.value) : null,
+                  }))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="">No template</option>
+                  {messageTemplates.filter((template) => template.category === 'reminder' && template.is_active).map((template) => (
+                    <option key={template.id} value={template.id}>{template.name}</option>
+                  ))}
+                  {form.reminder_template !== null && !messageTemplates.some(
+                    (template) => template.id === form.reminder_template && template.is_active,
+                  ) && (
+                    <option value={form.reminder_template}>Previously selected (inactive)</option>
+                  )}
+                </select>
+                {form.reminder_template !== null && (
+                  <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                    {messageTemplates.find((template) => template.id === form.reminder_template)?.message}
+                  </span>
+                )}
+              </label>
               <div className="sm:col-span-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                 <label className="flex items-start gap-3">
                   <input
@@ -968,6 +1044,42 @@ function ScheduleCalendar() {
                   </div>
                 )}
               </div>
+              <label className="sm:col-span-2 block rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                <span className="mb-1.5 block text-sm font-semibold">Rating request message template (optional)</span>
+                <span className="mb-2 block text-xs text-slate-500 dark:text-slate-400">
+                  Added to the SMS when this order is marked complete and a rating is requested.
+                </span>
+                <select
+                  value={form.rating_template ?? ''}
+                  onChange={(event) => setForm((current) => ({
+                    ...current,
+                    rating_template: event.target.value ? Number(event.target.value) : null,
+                  }))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="">No template</option>
+                  {messageTemplates.filter((template) => template.category === 'rating' && template.is_active).map((template) => (
+                    <option key={template.id} value={template.id}>{template.name}</option>
+                  ))}
+                  {form.rating_template !== null && !messageTemplates.some(
+                    (template) => template.id === form.rating_template && template.is_active,
+                  ) && (
+                    <option value={form.rating_template}>Previously selected (inactive)</option>
+                  )}
+                </select>
+                {form.rating_template !== null && (
+                  <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+                    {messageTemplates.find((template) => template.id === form.rating_template)?.message}
+                  </span>
+                )}
+                {form.rating_template !== null && !messageTemplates.some(
+                  (template) => template.id === form.rating_template && template.is_active,
+                ) && (
+                  <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">
+                    This previously selected template is inactive but will still be used for this order.
+                  </span>
+                )}
+              </label>
               <label>
                 <span className="mb-1.5 block text-sm font-medium">Order reference</span>
                 <input
