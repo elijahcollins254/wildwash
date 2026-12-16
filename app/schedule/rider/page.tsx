@@ -1,0 +1,553 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import RouteGuard from '@/components/RouteGuard';
+import { client } from '@/lib/api/client';
+import {
+  ArrowLeft,
+  CalendarDays,
+  Check,
+  Clock3,
+  ExternalLink,
+  LoaderCircle,
+  MapPin,
+  Navigation,
+  Phone,
+  Route as RouteIcon,
+} from 'lucide-react';
+
+const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+const DEFAULT_MAP_CENTER = { lat: -1.1, lng: 37.014 };
+
+type ScheduledOrder = {
+  id: number;
+  title: string;
+  customer: string;
+  phone: string;
+  location: string;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  date: string;
+  time: string;
+  completed: boolean;
+  reference: string;
+};
+
+type Point = { lat: number; lng: number };
+type GoogleLatLng = { lat: () => number; lng: () => number };
+type GoogleBounds = { extend: (point: Point) => void };
+type GoogleMap = { fitBounds: (bounds: GoogleBounds, padding?: number) => void };
+type GooglePolyline = { setMap: (map: GoogleMap | null) => void };
+type GoogleMarker = { setMap: (map: GoogleMap | null) => void };
+type GoogleRouteStep = { instructions?: string; distanceMeters?: number };
+type GoogleRouteLeg = {
+  startLocation?: GoogleLatLng;
+  endLocation?: GoogleLatLng;
+  durationMillis?: number;
+  distanceMeters?: number;
+  steps?: GoogleRouteStep[];
+};
+type GoogleRoute = {
+  path?: GoogleLatLng[];
+  durationMillis?: number;
+  distanceMeters?: number;
+  legs?: GoogleRouteLeg[];
+};
+type GoogleRoutesLibrary = {
+  Route: {
+    computeRoutes: (request: {
+      origin: Point;
+      destination: Point | string;
+      travelMode: 'DRIVING';
+      routingPreference: 'TRAFFIC_AWARE';
+      fields: string[];
+    }) => Promise<{ routes?: GoogleRoute[] }>;
+  };
+};
+type GoogleMapsApi = {
+  Map: new (element: HTMLElement, options: {
+    center: Point;
+    zoom: number;
+    mapTypeControl: boolean;
+    streetViewControl: boolean;
+    fullscreenControl: boolean;
+  }) => GoogleMap;
+  Polyline: new (options: {
+    map: GoogleMap;
+    path: Point[];
+    strokeColor: string;
+    strokeOpacity: number;
+    strokeWeight: number;
+  }) => GooglePolyline;
+  Marker: new (options: {
+    map: GoogleMap;
+    position: Point;
+    title: string;
+    label: string;
+  }) => GoogleMarker;
+  LatLngBounds: new () => GoogleBounds;
+  importLibrary: (library: 'maps' | 'routes') => Promise<unknown>;
+};
+type GoogleNamespace = { maps?: GoogleMapsApi };
+type Tab = 'orders' | 'map';
+type OrderFilter = 'all' | 'upcoming' | 'completed';
+
+function isScheduledOrder(value: unknown): value is ScheduledOrder {
+  if (!value || typeof value !== 'object') return false;
+  const order = value as Record<string, unknown>;
+  return typeof order.id === 'number'
+    && typeof order.title === 'string'
+    && typeof order.customer === 'string'
+    && typeof order.phone === 'string'
+    && typeof order.location === 'string'
+    && (typeof order.location_latitude === 'number' || order.location_latitude === null)
+    && (typeof order.location_longitude === 'number' || order.location_longitude === null)
+    && typeof order.date === 'string'
+    && /^\d{4}-\d{2}-\d{2}$/.test(order.date)
+    && typeof order.time === 'string'
+    && typeof order.completed === 'boolean'
+    && typeof order.reference === 'string';
+}
+
+function formatDay(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-KE', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(year, month - 1, day));
+}
+
+function formatDistance(meters?: number) {
+  if (typeof meters !== 'number' || !Number.isFinite(meters)) return 'Distance unavailable';
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+}
+
+function formatDuration(milliseconds?: number) {
+  if (typeof milliseconds !== 'number' || !Number.isFinite(milliseconds)) return 'Time unavailable';
+  const minutes = Math.round(milliseconds / 60000);
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} hr ${minutes % 60} min` : `${minutes} min`;
+}
+
+function RiderScheduleContent() {
+  const mapElement = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<GoogleMap | null>(null);
+  const mapsApiRef = useRef<GoogleMapsApi | null>(null);
+  const routeApiRef = useRef<GoogleRoutesLibrary['Route'] | null>(null);
+  const polylineRef = useRef<GooglePolyline | null>(null);
+  const markersRef = useRef<GoogleMarker[]>([]);
+  const [orders, setOrders] = useState<ScheduledOrder[]>([]);
+  const [activeTab, setActiveTab] = useState<Tab>('orders');
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>('upcoming');
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [riderPosition, setRiderPosition] = useState<Point | null>(null);
+  const [route, setRoute] = useState<GoogleRoute | null>(null);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [mapReady, setMapReady] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [calculating, setCalculating] = useState(false);
+  const [error, setError] = useState('');
+  const [mapError, setMapError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    client.get('/orders/scheduled/')
+      .then((payload: unknown) => {
+        if (!Array.isArray(payload) || !payload.every(isScheduledOrder)) {
+          throw new Error('The schedule API returned invalid orders.');
+        }
+        if (active) {
+          const sorted = [...payload].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+          setOrders(sorted);
+          setSelectedOrderId(sorted.find((order) => !order.completed)?.id ?? sorted[0]?.id ?? null);
+        }
+      })
+      .catch((loadError: unknown) => {
+        console.error('Unable to load rider schedule.', loadError);
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load assigned orders.');
+      })
+      .finally(() => {
+        if (active) setLoadingOrders(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'map') return;
+    if (!API_KEY || !mapElement.current) {
+      if (!API_KEY) setMapError('Google Maps is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_API_KEY.');
+      return;
+    }
+
+    let active = true;
+    let script: HTMLScriptElement | null = null;
+    const initialize = async (mapsApi: GoogleMapsApi) => {
+      const [mapsLibrary, routesLibrary] = await Promise.all([
+        mapsApi.importLibrary('maps'),
+        mapsApi.importLibrary('routes'),
+      ]);
+      if (!active || !mapElement.current) return;
+      const { Map } = mapsLibrary as { Map: GoogleMapsApi['Map'] };
+      const { Route } = routesLibrary as GoogleRoutesLibrary;
+      mapRef.current = new Map(mapElement.current, {
+        center: riderPosition ?? DEFAULT_MAP_CENTER,
+        zoom: riderPosition ? 13 : 7,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: true,
+      });
+      mapsApiRef.current = mapsApi;
+      routeApiRef.current = Route;
+      setMapReady(true);
+      setMapError('');
+    };
+
+    const google = Reflect.get(window, 'google') as GoogleNamespace | undefined;
+    if (google?.maps) {
+      void initialize(google.maps).catch((loadError: unknown) => {
+        console.error('Unable to initialize rider directions.', loadError);
+        if (active) setMapError('Google Maps directions could not be initialized.');
+      });
+    } else {
+      const callbackName = '__wildwashRiderMapReady';
+      Reflect.set(window, callbackName, () => {
+        Reflect.deleteProperty(window, callbackName);
+        if (!active) return;
+        const mapsApi = (Reflect.get(window, 'google') as GoogleNamespace | undefined)?.maps;
+        if (!mapsApi) {
+          setMapError('Google Maps loaded without the directions library.');
+          return;
+        }
+        void initialize(mapsApi).catch((loadError: unknown) => {
+          console.error('Unable to initialize rider directions.', loadError);
+          if (active) setMapError('Google Maps directions could not be initialized.');
+        });
+      });
+      script = document.createElement('script');
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(API_KEY)}&loading=async&callback=${callbackName}`;
+      script.async = true;
+      script.onerror = () => {
+        Reflect.deleteProperty(window, callbackName);
+        if (active) setMapError('Unable to load Google Maps. Check the API key and Maps Routes API settings.');
+      };
+      document.head.appendChild(script);
+    }
+
+    return () => {
+      active = false;
+      script?.remove();
+      Reflect.deleteProperty(window, '__wildwashRiderMapReady');
+      polylineRef.current?.setMap(null);
+      markersRef.current.forEach((marker) => marker.setMap(null));
+      markersRef.current = [];
+      polylineRef.current = null;
+      mapRef.current = null;
+      routeApiRef.current = null;
+      mapsApiRef.current = null;
+      setMapReady(false);
+    };
+  }, [activeTab]);
+
+  const selectedOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
+  const visibleOrders = useMemo(() => orders.filter((order) => {
+    if (orderFilter === 'completed') return order.completed;
+    if (orderFilter === 'upcoming') return !order.completed;
+    return true;
+  }), [orderFilter, orders]);
+  const routableOrders = orders.filter((order) => !order.completed);
+  const destination: Point | string | null = selectedOrder
+    ? selectedOrder.location_latitude !== null && selectedOrder.location_longitude !== null
+      ? { lat: selectedOrder.location_latitude, lng: selectedOrder.location_longitude }
+      : selectedOrder.location.trim() || null
+    : null;
+  const googleMapsUrl = riderPosition && destination
+    ? `https://www.google.com/maps/dir/?${new URLSearchParams({
+      api: '1',
+      origin: `${riderPosition.lat},${riderPosition.lng}`,
+      destination: typeof destination === 'string' ? destination : `${destination.lat},${destination.lng}`,
+      travelmode: 'driving',
+    }).toString()}`
+    : null;
+
+  function getRiderLocation() {
+    if (!navigator.geolocation) {
+      setMapError('This device does not support location access.');
+      return;
+    }
+    setLocating(true);
+    setMapError('');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setRiderPosition({ lat: coords.latitude, lng: coords.longitude });
+        setRoute(null);
+        setMapError('');
+        setLocating(false);
+      },
+      (locationError) => {
+        setMapError(locationError.code === locationError.PERMISSION_DENIED
+          ? 'Location permission was denied. Allow location access in your browser to get directions from here.'
+          : 'Unable to get your location. Check device location services and try again.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+    );
+  }
+
+  async function getDirections() {
+    if (!selectedOrder || !destination || !riderPosition || !routeApiRef.current || !mapRef.current || calculating) return;
+    setCalculating(true);
+    setMapError('');
+    setRoute(null);
+    polylineRef.current?.setMap(null);
+    markersRef.current.forEach((marker) => marker.setMap(null));
+    markersRef.current = [];
+    try {
+      const { routes } = await routeApiRef.current.computeRoutes({
+        origin: riderPosition,
+        destination,
+        travelMode: 'DRIVING',
+        routingPreference: 'TRAFFIC_AWARE',
+        fields: ['path', 'durationMillis', 'distanceMeters', 'legs.durationMillis', 'legs.distanceMeters', 'legs.startLocation', 'legs.endLocation', 'legs.steps.instructions', 'legs.steps.distanceMeters'],
+      });
+      const calculatedRoute = routes?.[0];
+      if (!calculatedRoute?.path?.length || !calculatedRoute.legs?.length) {
+        throw new Error('Google Maps could not find a driving route to this order. Check the saved address or pin.');
+      }
+      const map = mapRef.current;
+      const mapsApi = mapsApiRef.current;
+      if (!map || !mapsApi) return;
+      const path = calculatedRoute.path.map((point) => ({ lat: point.lat(), lng: point.lng() }));
+      polylineRef.current = new mapsApi.Polyline({
+        map,
+        path,
+        strokeColor: '#dc2626',
+        strokeOpacity: 0.9,
+        strokeWeight: 5,
+      });
+      const bounds = new mapsApi.LatLngBounds();
+      path.forEach((point) => bounds.extend(point));
+      markersRef.current.push(new mapsApi.Marker({
+        map,
+        position: riderPosition,
+        title: 'Your current location',
+        label: 'Y',
+      }));
+      const end = calculatedRoute.legs[0].endLocation;
+      const endPoint = end
+        ? { lat: end.lat(), lng: end.lng() }
+        : typeof destination === 'string' ? null : destination;
+      if (endPoint) {
+        markersRef.current.push(new mapsApi.Marker({
+          map,
+          position: endPoint,
+          title: selectedOrder.title,
+          label: '1',
+        }));
+        bounds.extend(endPoint);
+      }
+      bounds.extend(riderPosition);
+      map.fitBounds(bounds, 48);
+      setRoute(calculatedRoute);
+    } catch (routeError) {
+      console.error('Unable to calculate rider directions.', routeError);
+      setMapError(routeError instanceof Error ? routeError.message : 'Unable to calculate directions.');
+    } finally {
+      setCalculating(false);
+    }
+  }
+
+  const leg = route?.legs?.[0];
+
+  return (
+    <div className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-6xl">
+        <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <Link href="/rider" className="inline-flex items-center gap-1 text-sm font-medium text-red-600 hover:underline dark:text-red-400">
+              <ArrowLeft className="h-4 w-4" /> Rider dashboard
+            </Link>
+            <h1 className="mt-2 text-2xl font-bold">My scheduled orders</h1>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Orders assigned to you directly or through your team.</p>
+          </div>
+          <div className="flex gap-4 text-sm">
+            <span><strong className="text-slate-900 dark:text-white">{orders.filter((order) => !order.completed).length}</strong> upcoming</span>
+            <span><strong className="text-emerald-600">{orders.filter((order) => order.completed).length}</strong> completed</span>
+          </div>
+        </header>
+
+        <nav className="mb-5 flex border-b border-slate-200 dark:border-slate-800" aria-label="Rider schedule views" role="tablist">
+          {([
+            ['orders', 'Orders'],
+            ['map', 'Map & directions'],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              id={`rider-schedule-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              aria-controls={`rider-schedule-panel-${tab}`}
+              onClick={() => setActiveTab(tab)}
+              className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === tab
+                ? 'border-red-600 text-red-700 dark:text-red-400'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'}`}
+            >
+              {tab === 'map' && <RouteIcon className="mr-2 inline h-4 w-4" />}
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+
+        {activeTab === 'orders' ? (
+          <section id="rider-schedule-panel-orders" role="tabpanel" aria-labelledby="rider-schedule-tab-orders">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-semibold">Assigned orders <span className="font-normal text-slate-500">({visibleOrders.length})</span></h2>
+              <div className="flex gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800" role="group" aria-label="Filter orders">
+                {([
+                  ['upcoming', 'Upcoming'],
+                  ['completed', 'Completed'],
+                  ['all', 'All'],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={orderFilter === value}
+                    onClick={() => setOrderFilter(value)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold ${orderFilter === value ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}
+                  >{label}</button>
+                ))}
+              </div>
+            </div>
+            {loadingOrders ? (
+              <p className="py-12 text-center text-sm text-slate-500">Loading your orders…</p>
+            ) : visibleOrders.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 px-4 py-14 text-center dark:border-slate-700">
+                <CalendarDays className="mx-auto h-8 w-8 text-slate-400" />
+                <p className="mt-3 font-semibold">No assigned orders here</p>
+                <p className="mt-1 text-sm text-slate-500">Try another filter or check back when orders are assigned.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {visibleOrders.map((order) => (
+                  <li key={order.id}>
+                    <article className="flex flex-wrap items-start justify-between gap-4 py-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className={`font-semibold ${order.completed ? 'text-slate-500 line-through dark:text-slate-400' : ''}`}>{order.title}</h3>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${order.completed ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'}`}>
+                            {order.completed ? 'Completed' : 'Upcoming'}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
+                          <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-slate-400" />{formatDay(order.date)}</span>
+                          <span className="inline-flex items-center gap-1.5"><Clock3 className="h-4 w-4 text-slate-400" />{order.time.slice(0, 5)}</span>
+                          {order.customer && <span>{order.customer}</span>}
+                          {order.reference && <span>Ref: {order.reference}</span>}
+                        </div>
+                        {(order.location || (order.location_latitude !== null && order.location_longitude !== null)) && (
+                          <p className="mt-2 flex items-start gap-1.5 text-sm text-slate-600 dark:text-slate-300">
+                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                            {order.location || `${order.location_latitude}, ${order.location_longitude}`}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {order.phone && <a href={`tel:${order.phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${order.customer || 'customer'}`} title={`Call ${order.phone}`} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:text-slate-300"><Phone className="h-4 w-4" /></a>}
+                        {!order.completed && <button type="button" onClick={() => { setSelectedOrderId(order.id); setActiveTab('map'); }} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700"><Navigation className="h-4 w-4" />Directions</button>}
+                        {order.completed && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><Check className="h-4 w-4" />Done</span>}
+                      </div>
+                    </article>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <section id="rider-schedule-panel-map" role="tabpanel" aria-labelledby="rider-schedule-tab-map">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-semibold">Route to an assigned order</h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Directions start from your current device location.</p>
+              </div>
+              <button type="button" onClick={getRiderLocation} disabled={locating} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                {locating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
+                {locating ? 'Finding location…' : riderPosition ? 'Update my location' : 'Use my location'}
+              </button>
+            </div>
+            {(mapError || (!API_KEY && activeTab === 'map')) && <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{mapError || 'Google Maps is not configured.'}</p>}
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <div ref={mapElement} role="application" aria-label="Map showing driving directions to the selected order" className="h-[55vh] min-h-[360px] w-full bg-slate-100 dark:bg-slate-800" />
+                {!mapReady && !mapError && <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-500 dark:border-slate-800">Loading Google Maps…</p>}
+              </div>
+              <aside className="space-y-4">
+                <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <label htmlFor="rider-route-order" className="mb-2 block text-sm font-semibold">Select order</label>
+                  <select
+                    id="rider-route-order"
+                    value={selectedOrderId ?? ''}
+                    onChange={(event) => { setSelectedOrderId(Number(event.target.value) || null); setRoute(null); }}
+                    disabled={loadingOrders || routableOrders.length === 0}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  >
+                    {routableOrders.length === 0 ? <option value="">No upcoming orders</option> : routableOrders.map((order) => (
+                      <option key={order.id} value={order.id}>{formatDay(order.date)} · {order.time.slice(0, 5)} · {order.title}</option>
+                    ))}
+                  </select>
+                  {selectedOrder && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{[selectedOrder.customer, selectedOrder.location].filter(Boolean).join(' · ') || (selectedOrder.location_latitude !== null ? 'Customer map pin' : 'No location saved')}</p>}
+                  <button
+                    type="button"
+                    onClick={() => void getDirections()}
+                    disabled={!mapReady || !riderPosition || !destination || !selectedOrder || calculating}
+                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {calculating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RouteIcon className="h-4 w-4" />}
+                    {calculating ? 'Calculating route…' : 'Get directions'}
+                  </button>
+                  {!riderPosition && <p className="mt-2 text-xs text-slate-500">Share your device location to calculate distance and turn-by-turn directions.</p>}
+                  {selectedOrder && !destination && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">This order needs an address or customer location pin before it can be routed.</p>}
+                </section>
+
+                {route && leg && (
+                  <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                    <h3 className="font-semibold">{selectedOrder?.title}</h3>
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
+                      <span className="inline-flex items-center gap-1.5"><Navigation className="h-4 w-4 text-red-600" />{formatDistance(leg.distanceMeters)}</span>
+                      <span className="inline-flex items-center gap-1.5"><Clock3 className="h-4 w-4 text-red-600" />{formatDuration(leg.durationMillis)}</span>
+                    </div>
+                    {leg.steps?.length ? (
+                      <ol className="mt-4 space-y-3 border-l border-slate-200 pl-4 dark:border-slate-700">
+                        {leg.steps.map((step, index) => (
+                          <li key={`${selectedOrder?.id}-${index}`} className="relative text-sm text-slate-700 dark:text-slate-200">
+                            <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-600 dark:border-slate-900" />
+                            <span>{step.instructions || 'Continue along the route'}</span>
+                            {typeof step.distanceMeters === 'number' && <span className="ml-1 whitespace-nowrap text-xs text-slate-500">{formatDistance(step.distanceMeters)}</span>}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : <p className="mt-3 text-sm text-slate-500">Turn-by-turn steps are unavailable for this route.</p>}
+                    {googleMapsUrl && <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><ExternalLink className="h-4 w-4" />Open in Google Maps</a>}
+                  </section>
+                )}
+                {loadingOrders && <p className="text-sm text-slate-500">Loading assigned orders…</p>}
+              </aside>
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function RiderSchedulePage() {
+  return (
+    <RouteGuard requireRider>
+      <RiderScheduleContent />
+    </RouteGuard>
+  );
+}

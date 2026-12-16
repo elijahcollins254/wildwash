@@ -20,6 +20,7 @@ import {
   Route as RouteIcon,
   RotateCcw,
   Search,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -248,6 +249,7 @@ function ScheduleCalendar() {
   const [ratingSendingId, setRatingSendingId] = useState<number | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingOrder, setDeletingOrder] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [form, setForm] = useState({
@@ -311,23 +313,15 @@ function ScheduleCalendar() {
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) {
-        setShowForm(false);
-        setEditingOrderId(null);
-      }
-    };
     const focusTimer = window.setTimeout(() => {
       document.getElementById('scheduled-order-title')?.focus();
     }, 0);
-    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       window.clearTimeout(focusTimer);
-      window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [showForm, saving]);
+  }, [showForm]);
 
   const calendarDays = useMemo(() => {
     if (!visibleMonth) return [];
@@ -478,6 +472,30 @@ function ScheduleCalendar() {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save the scheduled order.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function deleteOrder() {
+    if (editingOrderId === null || saving) return;
+    if (!window.confirm(`Delete "${form.title}"? This action cannot be undone.`)) return;
+
+    const orderId = editingOrderId;
+    setSaving(true);
+    setDeletingOrder(true);
+    setError('');
+    setSuccess('');
+    try {
+      await client.delete(`/orders/scheduled/${orderId}/`);
+      setOrders((current) => current.filter((order) => order.id !== orderId));
+      setEditingOrderId(null);
+      setShowForm(false);
+      setSuccess('Scheduled order deleted.');
+    } catch (deleteError) {
+      console.error('Unable to delete scheduled order.', deleteError);
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete the scheduled order.');
+    } finally {
+      setSaving(false);
+      setDeletingOrder(false);
     }
   }
 
@@ -742,12 +760,6 @@ function ScheduleCalendar() {
         {showForm && (
           <div
             className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-            onClick={(event) => {
-              if (event.target === event.currentTarget && !saving) {
-                setShowForm(false);
-                setEditingOrderId(null);
-              }
-            }}
           >
             <div
               role="dialog"
@@ -991,17 +1003,17 @@ function ScheduleCalendar() {
               </div>
             </div>
             <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 dark:border-slate-800 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForm(false);
-                  setEditingOrderId(null);
-                }}
-                disabled={saving}
-                className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
+              {editingOrderId !== null && (
+                <button
+                  type="button"
+                  onClick={deleteOrder}
+                  disabled={saving}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-wait disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40 sm:mr-auto"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {deletingOrder ? 'Deleting…' : 'Delete order'}
+                </button>
+              )}
               <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-60">
                 {editingOrderId === null ? <Plus className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
                 {saving ? 'Saving…' : editingOrderId === null ? 'Save order' : 'Save changes'}
