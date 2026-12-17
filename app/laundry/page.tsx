@@ -614,10 +614,10 @@ export default function LaundryPage() {
         </div>
 
         {selected && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50" onMouseDown={(event) => {
+          <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 md:items-center md:justify-center md:p-4" onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelected(null);
           }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-4 shadow-2xl dark:bg-slate-900 sm:p-5">
+            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-4 shadow-2xl dark:bg-slate-900 sm:p-5 md:h-auto md:max-h-[90vh] md:rounded-2xl">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Order details</p>
