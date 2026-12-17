@@ -72,6 +72,8 @@ type LaundryOrder = {
 
 type LaundryLocation = { id: number; name: string; region?: string; is_active?: boolean };
 type LaundryService = { id: number; name: string; price?: string | number; is_active?: boolean };
+type LaundryRider = { id: number; name: string; phone: string };
+type RiderSmsTask = "pickup" | "delivery";
 
 type OrderDraft = {
   customer_name: string;
@@ -203,6 +205,12 @@ export default function LaundryPage() {
   const [locationId, setLocationId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [catalogError, setCatalogError] = useState("");
+  const [riders, setRiders] = useState<LaundryRider[]>([]);
+  const [loadingRiders, setLoadingRiders] = useState(false);
+  const [riderLoadError, setRiderLoadError] = useState("");
+  const [selectedRiderId, setSelectedRiderId] = useState("");
+  const [riderSmsTask, setRiderSmsTask] = useState<RiderSmsTask>("pickup");
+  const [sendingRiderSms, setSendingRiderSms] = useState(false);
 
   const loadOrders = useCallback(async (requestedPage = 1) => {
     setLoading(true);
@@ -241,6 +249,19 @@ export default function LaundryPage() {
     }
   }, [user?.is_superuser]);
 
+  const loadRiders = async () => {
+    setLoadingRiders(true);
+    setRiderLoadError("");
+    try {
+      const response = await client.get("/orders/laundry/riders/");
+      setRiders(listFrom<LaundryRider>(response));
+    } catch (loadError) {
+      setRiderLoadError(apiErrorMessage(loadError, "Unable to load riders."));
+    } finally {
+      setLoadingRiders(false);
+    }
+  };
+
   const filteredOrders = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return orders.filter((order) => {
@@ -259,6 +280,8 @@ export default function LaundryPage() {
 
   const openOrder = (order: LaundryOrder) => {
     setSelected(order);
+    setSelectedRiderId("");
+    setRiderSmsTask("pickup");
     setDetailDraft({
       customer_name: order.customer_name || displayName(order),
       customer_phone: phoneNumber(order),
@@ -272,6 +295,8 @@ export default function LaundryPage() {
     setCashAmount(String(order.payment_summary?.payable_amount ?? order.price ?? ""));
     setError("");
     setNotice("");
+    setRiderLoadError("");
+    if (manager) void loadRiders();
   };
 
   const openCreate = async () => {
@@ -356,6 +381,26 @@ export default function LaundryPage() {
       setError(sendError instanceof Error ? sendError.message : "Unable to send the SMS.");
     } finally {
       setSendingLink(null);
+    }
+  };
+
+  const sendRiderSms = async () => {
+    if (!selected || !selectedRiderId) return;
+    const rider = riders.find((option) => String(option.id) === selectedRiderId);
+    if (!rider) return;
+    setSendingRiderSms(true);
+    setError("");
+    setNotice("");
+    try {
+      await client.post(
+        `/orders/laundry/${encodeURIComponent(selected.code)}/send-rider-sms/`,
+        { rider_id: rider.id, task: riderSmsTask },
+      );
+      setNotice(`${riderSmsTask === "pickup" ? "Pickup" : "Delivery"} SMS sent to ${rider.name}.`);
+    } catch (sendError) {
+      setError(apiErrorMessage(sendError, "Unable to send the rider SMS."));
+    } finally {
+      setSendingRiderSms(false);
     }
   };
 
@@ -663,6 +708,49 @@ export default function LaundryPage() {
                     </div>
                     {notice && <p role="status" className="mt-3 text-sm text-emerald-700">{notice}</p>}
                   </div>
+
+                  <section className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <h3 className="text-sm font-semibold">Rider assignment SMS</h3>
+                    <p className="mt-1 text-xs text-slate-500">Choose a rider and whether they should go to the pickup or delivery location.</p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <Field label="Rider">
+                        <select
+                          value={selectedRiderId}
+                          onChange={(event) => setSelectedRiderId(event.target.value)}
+                          disabled={loadingRiders || riders.length === 0}
+                        >
+                          <option value="">{loadingRiders ? "Loading riders…" : "Choose a rider"}</option>
+                          {riders.map((rider) => (
+                            <option key={rider.id} value={rider.id}>{rider.name} · {rider.phone}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Task">
+                        <select value={riderSmsTask} onChange={(event) => setRiderSmsTask(event.target.value as RiderSmsTask)}>
+                          <option value="pickup">Pickup</option>
+                          <option value="delivery">Delivery</option>
+                        </select>
+                      </Field>
+                    </div>
+                    {riderLoadError && <p role="alert" className="mt-2 text-sm text-red-700">{riderLoadError}</p>}
+                    {!loadingRiders && !riderLoadError && riders.length === 0 && (
+                      <p className="mt-2 text-sm text-amber-700">No active riders with phone numbers are available for this location.</p>
+                    )}
+                    {selectedRiderId && (
+                      <p className="mt-2 text-xs text-slate-500">
+                        {riderSmsTask === "pickup" ? "Pickup" : "Delivery"} address: {riderSmsTask === "pickup" ? selected.pickup_address : selected.dropoff_address}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={loadingRiders || sendingRiderSms || !selectedRiderId}
+                      onClick={() => void sendRiderSms()}
+                      className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      {sendingRiderSms ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
+                      Send {riderSmsTask} SMS
+                    </button>
+                  </section>
 
                   <form onSubmit={recordCashPayment} className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <h3 className="text-sm font-semibold">Record cash received</h3>
