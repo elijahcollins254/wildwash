@@ -29,6 +29,7 @@ type ScheduledOrder = {
   id: number;
   title: string;
   customer: string;
+  source: OrderSource | '';
   phone: string;
   location: string;
   location_latitude: number | null;
@@ -84,6 +85,14 @@ type ScheduleMessageTemplate = {
 
 type OrderFilter = 'all' | 'upcoming' | 'completed';
 type SearchStatusFilter = 'all' | 'uncompleted' | 'completed';
+
+const ORDER_SOURCE_OPTIONS = [
+  { value: 'tiktok', label: 'TikTok' },
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'poster', label: 'Poster' },
+  { value: 'referral', label: 'Referral' },
+] as const;
+type OrderSource = (typeof ORDER_SOURCE_OPTIONS)[number]['value'];
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const REMINDER_LEAD_OPTIONS = [
@@ -148,6 +157,8 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.id === 'number' &&
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
+    typeof order.source === 'string' &&
+    (order.source === '' || ORDER_SOURCE_OPTIONS.some((option) => option.value === order.source)) &&
     typeof order.phone === 'string' &&
     typeof order.location === 'string' &&
     (typeof order.location_latitude === 'number' || order.location_latitude === null) &&
@@ -284,6 +295,7 @@ function ScheduleCalendar() {
   const [form, setForm] = useState({
     title: '',
     customer: '',
+    source: '',
     phone: '',
     location: '',
     reference: '',
@@ -421,6 +433,7 @@ function ScheduleCalendar() {
     setForm({
       title: '',
       customer: '',
+      source: '',
       phone: '',
       location: '',
       reference: '',
@@ -443,6 +456,7 @@ function ScheduleCalendar() {
     setForm({
       title: order.title,
       customer: order.customer,
+      source: order.source,
       phone: order.phone,
       location: order.location,
       reference: order.reference,
@@ -496,6 +510,7 @@ function ScheduleCalendar() {
         ...current,
         title: '',
         customer: '',
+        source: '',
         phone: '',
         location: '',
         reference: '',
@@ -866,16 +881,31 @@ function ScheduleCalendar() {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
-              <label>
-                <span className="mb-1.5 block text-sm font-medium">Customer</span>
-                <input
-                  maxLength={80}
-                  value={form.customer}
-                  onChange={(event) => setForm({ ...form, customer: event.target.value })}
-                  placeholder="Name (optional)"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
-                />
-              </label>
+              <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2">
+                <label>
+                  <span className="mb-1.5 block text-sm font-medium">Customer</span>
+                  <input
+                    maxLength={80}
+                    value={form.customer}
+                    onChange={(event) => setForm({ ...form, customer: event.target.value })}
+                    placeholder="Name (optional)"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                  />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-sm font-medium">Source</span>
+                  <select
+                    value={form.source}
+                    onChange={(event) => setForm({ ...form, source: event.target.value as OrderSource | '' })}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                  >
+                    <option value="">Select source</option>
+                    {ORDER_SOURCE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <label>
                 <span className="mb-1.5 block text-sm font-medium">Phone</span>
                 <input
@@ -1338,7 +1368,12 @@ function ScheduleCalendar() {
                                 <Clock3 className="h-3.5 w-3.5" />
                                 {order.time}
                               </span>
-                              {order.customer && <span>{order.customer}</span>}
+                              {(order.customer || order.source) && (
+                                <span>
+                                  {order.customer || 'Customer not named'}
+                                  {order.source && ` · ${ORDER_SOURCE_OPTIONS.find((option) => option.value === order.source)?.label}`}
+                                </span>
+                              )}
                               {order.phone && (
                                 <a
                                   href={`tel:${order.phone.replace(/[^\d+]/g, '')}`}
