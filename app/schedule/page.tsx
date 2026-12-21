@@ -20,6 +20,7 @@ import {
   Route as RouteIcon,
   RotateCcw,
   Search,
+  Share2,
   Trash2,
   Users,
   X,
@@ -640,6 +641,27 @@ function ScheduleCalendar() {
     }
   }
 
+  async function shareBookingLink() {
+    const url = `${window.location.origin}/schedule/book`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: 'Book a WildWash service',
+          text: 'Choose a service, appointment time, and pickup location.',
+          url,
+        });
+        setSuccess('Booking link shared.');
+      } else {
+        await navigator.clipboard.writeText(url);
+        setSuccess('Booking link copied to clipboard.');
+      }
+      setError('');
+    } catch (shareError) {
+      if (shareError instanceof DOMException && shareError.name === 'AbortError') return;
+      setError('Unable to share the booking link.');
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 dark:bg-slate-950 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
@@ -648,6 +670,14 @@ function ScheduleCalendar() {
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Schedule</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Assign visits to staff or teams.</p>
           </div>
+          <button
+            type="button"
+            onClick={shareBookingLink}
+            className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          >
+            <Share2 className="h-4 w-4" />
+            Share booking link
+          </button>
           <Link
             href="/schedule/teams"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
