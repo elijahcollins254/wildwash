@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState, type FormEvent } from 'react';
-import { CalendarDays, CheckCircle2, LoaderCircle, MapPin } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, LoaderCircle, MapPin } from 'lucide-react';
 
 const PickupMap = dynamic(() => import('@/components/PickupMap'), { ssr: false });
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
@@ -57,18 +57,26 @@ export default function ScheduleBookingPage() {
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
   const [source, setSource] = useState<OrderSource | ''>('');
-  const [location, setLocation] = useState('');
+  const [building, setBuilding] = useState('');
+  const [street, setStreet] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [position, setPosition] = useState<[number, number]>(DEFAULT_POSITION);
   const [hasPin, setHasPin] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [smsSent, setSmsSent] = useState(false);
   const [error, setError] = useState('');
   const today = getNairobiDateKey();
 
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (step < 3) {
+      setStep((current) => (current + 1) as 2 | 3);
+      setError('');
+      return;
+    }
     if (!hasPin || saving) return;
 
     setSaving(true);
@@ -84,7 +92,8 @@ export default function ScheduleBookingPage() {
           customer: customer.trim(),
           phone: phone.trim(),
           source,
-          location: location.trim(),
+          building: building.trim(),
+          street: street.trim(),
           location_latitude: position[0],
           location_longitude: position[1],
           date,
@@ -93,6 +102,9 @@ export default function ScheduleBookingPage() {
       });
       const result: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(getApiError(result));
+      setSmsSent(
+        !!result && typeof result === 'object' && 'sms_sent' in result && result.sms_sent === true,
+      );
       setSubmitted(true);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to send your booking request.');
@@ -106,13 +118,16 @@ export default function ScheduleBookingPage() {
     setCustomer('');
     setPhone('');
     setSource('');
-    setLocation('');
+    setBuilding('');
+    setStreet('');
     setDate('');
     setTime('');
     setPosition(DEFAULT_POSITION);
     setHasPin(false);
+    setStep(1);
     setError('');
     setSubmitted(false);
+    setSmsSent(false);
   }
 
   return (
@@ -122,7 +137,7 @@ export default function ScheduleBookingPage() {
           <p className="text-sm font-bold uppercase tracking-wide text-red-600 dark:text-red-400">WildWash</p>
           <h1 className="mt-2 text-3xl font-bold">Book a service</h1>
           <p className="mt-2 max-w-xl text-sm text-slate-600 dark:text-slate-300">
-            Tell us what you need, choose a convenient time, and pin the pickup or delivery location.
+            Complete the three steps to book your pickup or delivery.
           </p>
         </header>
 
@@ -131,9 +146,14 @@ export default function ScheduleBookingPage() {
             <div className="flex items-start gap-4">
               <CheckCircle2 className="mt-0.5 h-7 w-7 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <div>
-                <h2 className="text-xl font-bold">Booking request received</h2>
+                <h2 className="text-xl font-bold">Your service is booked</h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
-                  Thanks, {customer}. We’ll contact you at {phone} to confirm your {title.toLowerCase()} appointment.
+                  Thanks, {customer}. Your {title.toLowerCase()} booking is saved.
+                </p>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                  {smsSent
+                    ? `A confirmation SMS with your booking details was sent to ${phone}.`
+                    : `We could not send the confirmation SMS to ${phone}. Please contact our team to confirm your details.`}
                 </p>
                 <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-100">
                   {new Intl.DateTimeFormat('en-KE', {
@@ -144,7 +164,7 @@ export default function ScheduleBookingPage() {
                     timeZone: 'Africa/Nairobi',
                   }).format(new Date(`${date}T12:00:00+03:00`))} at {time} EAT
                 </p>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{location}</p>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{building}, {street}</p>
                 <button
                   type="button"
                   onClick={resetForm}
@@ -157,8 +177,36 @@ export default function ScheduleBookingPage() {
           </section>
         ) : (
           <form onSubmit={submitBooking} className="space-y-6">
-            <section className="space-y-4 border-b border-slate-200 pb-6 dark:border-slate-800">
-              <h2 className="text-lg font-semibold">Service and contact</h2>
+            <ol aria-label="Booking progress" className="grid grid-cols-3 gap-2">
+              {[
+                ['1', 'Service & contact'],
+                ['2', 'Date & time'],
+                ['3', 'Location'],
+              ].map(([number, label], index) => {
+                const stepNumber = index + 1;
+                const isCurrent = step === stepNumber;
+                const isComplete = step > stepNumber;
+                return (
+                  <li
+                    key={number}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    className={`border-b-2 pb-2 text-xs font-semibold sm:text-sm ${
+                      isCurrent
+                        ? 'border-red-600 text-red-700 dark:text-red-400'
+                        : isComplete
+                          ? 'border-emerald-500 text-emerald-700 dark:text-emerald-400'
+                          : 'border-slate-200 text-slate-400 dark:border-slate-700'
+                    }`}
+                  >
+                    <span className="mr-1.5">{number}</span>{label}
+                  </li>
+                );
+              })}
+            </ol>
+
+            {step === 1 && (
+              <section className="space-y-4" aria-labelledby="booking-step-title">
+                <h2 id="booking-step-title" className="text-lg font-semibold">Service and contact</h2>
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium">What service do you need?</span>
                 <input
@@ -210,10 +258,12 @@ export default function ScheduleBookingPage() {
                   ))}
                 </select>
               </label>
-            </section>
+              </section>
+            )}
 
-            <section className="space-y-4 border-b border-slate-200 pb-6 dark:border-slate-800">
-              <h2 className="text-lg font-semibold">Choose a date and time</h2>
+            {step === 2 && (
+              <section className="space-y-4" aria-labelledby="booking-step-title">
+              <h2 id="booking-step-title" className="text-lg font-semibold">Choose a date and time</h2>
               <p className="text-sm text-slate-600 dark:text-slate-300">Times are shown in East Africa Time (EAT).</p>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
@@ -242,25 +292,41 @@ export default function ScheduleBookingPage() {
                   />
                 </label>
               </div>
-            </section>
+              </section>
+            )}
 
-            <section className="space-y-4">
+            {step === 3 && (
+              <section className="space-y-4" aria-labelledby="booking-step-title">
               <div>
                 <h2 className="text-lg font-semibold">Pickup or delivery location</h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Add the address, then search, tap the map, or use your current location to place the pin.</p>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Enter the building and street, then place the pin on the map.</p>
               </div>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">Address or area</span>
-                <input
-                  required
-                  maxLength={255}
-                  autoComplete="street-address"
-                  value={location}
-                  onChange={(event) => setLocation(event.target.value)}
-                  placeholder="Building, street, estate, or landmark"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-red-950"
-                />
-              </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium">Building / estate</span>
+                  <input
+                    required
+                    maxLength={100}
+                    autoComplete="address-line2"
+                    value={building}
+                    onChange={(event) => setBuilding(event.target.value)}
+                    placeholder="Building or estate name"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-red-950"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium">Street</span>
+                  <input
+                    required
+                    maxLength={255}
+                    autoComplete="address-line1"
+                    value={street}
+                    onChange={(event) => setStreet(event.target.value)}
+                    placeholder="Street or road"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-red-950"
+                  />
+                </label>
+              </div>
               <PickupMap
                 className="w-full"
                 mapClassName="h-[320px] w-full rounded-xl sm:h-[380px]"
@@ -271,12 +337,11 @@ export default function ScheduleBookingPage() {
                   setHasPin(true);
                 }}
                 onPlaceSelected={(placeAddress, nextPosition) => {
-                  setLocation(placeAddress);
+                  setStreet(placeAddress);
                   setPosition(nextPosition);
                   setHasPin(true);
                 }}
                 onCurrentLocationSelected={(currentPosition) => {
-                  setLocation('');
                   setPosition(currentPosition);
                   setHasPin(true);
                 }}
@@ -289,7 +354,8 @@ export default function ScheduleBookingPage() {
                 <MapPin className="h-4 w-4 shrink-0" />
                 {hasPin ? `Pin set at ${position[0].toFixed(5)}, ${position[1].toFixed(5)}` : 'A map pin is required to send your request.'}
               </p>
-            </section>
+              </section>
+            )}
 
             {error && (
               <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
@@ -297,17 +363,38 @@ export default function ScheduleBookingPage() {
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={!hasPin || saving}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-3 text-sm font-bold text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
-            >
-              {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
-              {saving ? 'Sending booking request…' : 'Request this booking'}
-            </button>
-            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-              This is a booking request. Our team will contact you to confirm availability.
-            </p>
+            <div className="flex gap-3">
+              {step > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep((current) => (current - 1) as 1 | 2);
+                    setError('');
+                  }}
+                  disabled={saving}
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <ArrowLeft className="h-4 w-4" /> Back
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={(step === 3 && !hasPin) || saving}
+                className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-3 text-sm font-bold text-white hover:bg-red-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-200 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 dark:disabled:bg-slate-700 dark:disabled:text-slate-300"
+              >
+                {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                {saving
+                  ? 'Booking service…'
+                  : step < 3
+                    ? <>Continue <ArrowRight className="h-4 w-4" /></>
+                    : 'Book service'}
+              </button>
+            </div>
+            {step === 3 && (
+              <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                Your booking is confirmed when you select Book service.
+              </p>
+            )}
           </form>
         )}
       </div>

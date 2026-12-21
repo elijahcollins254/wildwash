@@ -32,6 +32,8 @@ type ScheduledOrder = {
   customer: string;
   source: OrderSource | '';
   phone: string;
+  building: string;
+  street: string;
   location: string;
   location_latitude: number | null;
   location_longitude: number | null;
@@ -161,6 +163,8 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.source === 'string' &&
     (order.source === '' || ORDER_SOURCE_OPTIONS.some((option) => option.value === order.source)) &&
     typeof order.phone === 'string' &&
+    typeof order.building === 'string' &&
+    typeof order.street === 'string' &&
     typeof order.location === 'string' &&
     (typeof order.location_latitude === 'number' || order.location_latitude === null) &&
     (typeof order.location_longitude === 'number' || order.location_longitude === null) &&
@@ -298,6 +302,8 @@ function ScheduleCalendar() {
     customer: '',
     source: '',
     phone: '',
+    building: '',
+    street: '',
     location: '',
     reference: '',
     date: '',
@@ -436,6 +442,8 @@ function ScheduleCalendar() {
       customer: '',
       source: '',
       phone: '',
+      building: '',
+      street: '',
       location: '',
       reference: '',
       date,
@@ -459,6 +467,8 @@ function ScheduleCalendar() {
       customer: order.customer,
       source: order.source,
       phone: order.phone,
+      building: order.building,
+      street: order.street,
       location: order.location,
       reference: order.reference,
       date: order.date,
@@ -487,7 +497,9 @@ function ScheduleCalendar() {
         title: form.title.trim(),
         customer: form.customer.trim(),
         phone: form.phone.trim(),
-        location: form.location.trim(),
+        building: form.building.trim(),
+        street: form.street.trim(),
+        location: [form.building.trim(), form.street.trim()].filter(Boolean).join(', ') || form.location.trim(),
         reference: form.reference.trim(),
         reminder_message: form.reminder_message.trim(),
         reminder_template: form.reminder_template,
@@ -513,6 +525,8 @@ function ScheduleCalendar() {
         customer: '',
         source: '',
         phone: '',
+        building: '',
+        street: '',
         location: '',
         reference: '',
         reminder_message: '',
@@ -957,6 +971,26 @@ function ScheduleCalendar() {
                   value={form.location}
                   onChange={(event) => setForm({ ...form, location: event.target.value })}
                   placeholder="Pickup or delivery location (optional)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-sm font-medium">Building / estate</span>
+                <input
+                  maxLength={100}
+                  value={form.building}
+                  onChange={(event) => setForm({ ...form, building: event.target.value })}
+                  placeholder="Optional"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
+                />
+              </label>
+              <label>
+                <span className="mb-1.5 block text-sm font-medium">Street</span>
+                <input
+                  maxLength={255}
+                  value={form.street}
+                  onChange={(event) => setForm({ ...form, street: event.target.value })}
+                  placeholder="Optional"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
