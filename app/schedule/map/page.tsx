@@ -24,13 +24,22 @@ type ScheduleEntry = {
   id: number;
   title: string;
   customer: string;
+  phone: string;
+  building: string;
+  street: string;
   location: string;
   location_latitude: number | null;
   location_longitude: number | null;
   date: string;
   time: string;
   completed: boolean;
+  assigned_staff: number[];
+  assigned_teams: number[];
 };
+
+type ScheduleStaffOption = { id: number; name: string };
+type ScheduleTeamOption = { id: number; name: string };
+type AssignmentGroup = { key: string; label: string; color: string };
 
 type RouteStop = ScheduleEntry & {
   waypoint: { location: Point | string };
@@ -47,8 +56,23 @@ type GoogleMap = {
 type GooglePolyline = {
   setMap: (map: GoogleMap | null) => void;
 };
+type GoogleMapsEventListener = { remove: () => void };
+type GoogleGeocoder = {
+  geocode: (request: { address: string; region?: string }) => Promise<{
+    results: Array<{ geometry: { location: GoogleLatLng } }>;
+  }>;
+};
 type GoogleMarker = {
   setMap: (map: GoogleMap | null) => void;
+  addListener: (
+    event: 'click' | 'mouseover' | 'mouseout',
+    callback: () => void,
+  ) => GoogleMapsEventListener;
+};
+type GoogleInfoWindow = {
+  setContent: (content: HTMLElement) => void;
+  open: (options: { map: GoogleMap; anchor: GoogleMarker }) => void;
+  close: () => void;
 };
 type GoogleRouteStep = {
   instructions?: string;
@@ -60,6 +84,7 @@ type GoogleRouteLeg = {
   durationMillis?: number;
   distanceMeters?: number;
   steps?: GoogleRouteStep[];
+  path?: GoogleLatLng[];
 };
 type GoogleRoute = {
   path?: GoogleLatLng[];
@@ -101,11 +126,34 @@ type GoogleMapsApi = {
     position: Point;
     title: string;
     label: string;
+    icon?: {
+      path: string | number;
+      fillColor: string;
+      fillOpacity: number;
+      strokeColor: string;
+      strokeWeight: number;
+      scale: number;
+    };
   }) => GoogleMarker;
+  Geocoder: new () => GoogleGeocoder;
+  InfoWindow: new () => GoogleInfoWindow;
+  SymbolPath: { CIRCLE: string | number };
   LatLngBounds: new () => GoogleBounds;
   importLibrary: (library: 'maps' | 'routes') => Promise<unknown>;
 };
 type GoogleNamespace = { maps?: GoogleMapsApi };
+
+const ASSIGNMENT_COLORS = [
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#db2777',
+  '#0891b2',
+  '#7c3aed',
+  '#65a30d',
+  '#e11d48',
+];
+const UNASSIGNED_COLOR = '#64748b';
 
 function getLocalDate() {
   const date = new Date();
@@ -122,13 +170,136 @@ function isScheduleEntry(value: unknown): value is ScheduleEntry {
     typeof entry.id === 'number' &&
     typeof entry.title === 'string' &&
     typeof entry.customer === 'string' &&
+    typeof entry.phone === 'string' &&
+    typeof entry.building === 'string' &&
+    typeof entry.street === 'string' &&
     typeof entry.location === 'string' &&
     (typeof entry.location_latitude === 'number' || entry.location_latitude === null) &&
     (typeof entry.location_longitude === 'number' || entry.location_longitude === null) &&
     typeof entry.date === 'string' &&
     typeof entry.time === 'string' &&
-    typeof entry.completed === 'boolean'
+    typeof entry.completed === 'boolean' &&
+    Array.isArray(entry.assigned_staff) &&
+    entry.assigned_staff.every((id) => typeof id === 'number') &&
+    Array.isArray(entry.assigned_teams) &&
+    entry.assigned_teams.every((id) => typeof id === 'number')
   );
+}
+
+function isScheduleStaffOption(value: unknown): value is ScheduleStaffOption {
+  if (!value || typeof value !== 'object') return false;
+  const staff = value as Record<string, unknown>;
+  return typeof staff.id === 'number' && typeof staff.name === 'string';
+}
+
+function isScheduleTeamOption(value: unknown): value is ScheduleTeamOption {
+  if (!value || typeof value !== 'object') return false;
+  const team = value as Record<string, unknown>;
+  return typeof team.id === 'number' && typeof team.name === 'string';
+}
+
+function getAssignmentKey(entry: ScheduleEntry): string {
+  if (entry.assigned_teams.length) return `team:${[...entry.assigned_teams].sort((a, b) => a - b)[0]}`;
+  if (entry.assigned_staff.length) return `staff:${[...entry.assigned_staff].sort((a, b) => a - b)[0]}`;
+  return 'unassigned';
+}
+
+function getAssignmentGroupLabel(
+  entry: ScheduleEntry,
+  staffOptions: ScheduleStaffOption[],
+  teams: ScheduleTeamOption[],
+): string {
+  if (entry.assigned_teams.length) {
+    const teamId = [...entry.assigned_teams].sort((a, b) => a - b)[0];
+    return teams.find((team) => team.id === teamId)?.name ?? `Team ${teamId}`;
+  }
+  if (entry.assigned_staff.length) {
+    const staffId = [...entry.assigned_staff].sort((a, b) => a - b)[0];
+    return staffOptions.find((staff) => staff.id === staffId)?.name ?? `Staff ${staffId}`;
+  }
+  return 'Unassigned';
+}
+
+function getAssignedNames(
+  entry: ScheduleEntry,
+  staffOptions: ScheduleStaffOption[],
+  teams: ScheduleTeamOption[],
+): string {
+  const names = [
+    ...entry.assigned_teams.map((id) => teams.find((team) => team.id === id)?.name ?? `Team ${id}`),
+    ...entry.assigned_staff.map((id) => staffOptions.find((staff) => staff.id === id)?.name ?? `Staff ${id}`),
+  ];
+  return names.length ? names.join(', ') : 'Unassigned';
+}
+
+function createOrderInfoContent(
+  entry: ScheduleEntry,
+  assignmentLabel: string,
+): HTMLElement {
+  const content = document.createElement('div');
+  content.style.maxWidth = '280px';
+  content.style.padding = '4px';
+
+  const title = document.createElement('strong');
+  title.textContent = entry.title;
+  title.style.display = 'block';
+  title.style.marginBottom = '6px';
+  content.append(title);
+
+  const details = [
+    entry.customer && `Customer: ${entry.customer}`,
+    entry.phone && `Phone: ${entry.phone}`,
+    `Scheduled: ${entry.time.slice(0, 5)}`,
+    [entry.building, entry.street].filter(Boolean).join(', ') || entry.location,
+    `Assigned to: ${assignmentLabel}`,
+    entry.completed ? 'Status: Completed' : 'Status: Pending',
+  ].filter(Boolean);
+  details.forEach((detail) => {
+    const line = document.createElement('div');
+    line.textContent = detail;
+    content.append(line);
+  });
+  return content;
+}
+
+function createOrderMarker(
+  map: GoogleMap,
+  mapsApi: GoogleMapsApi,
+  infoWindow: GoogleInfoWindow,
+  entry: ScheduleEntry,
+  position: Point,
+  label: string,
+  color: string,
+  assignmentLabel: string,
+) {
+  const marker = new mapsApi.Marker({
+    map,
+    position,
+    title: `${entry.title} · ${entry.customer || 'Customer not named'} · ${assignmentLabel}`,
+    label: entry.completed ? '✓' : label,
+    icon: {
+      path: mapsApi.SymbolPath.CIRCLE,
+      fillColor: color,
+      fillOpacity: entry.completed ? 0.65 : 1,
+      strokeColor: '#ffffff',
+      strokeWeight: 2,
+      scale: 9,
+    },
+  });
+  const content = createOrderInfoContent(entry, assignmentLabel);
+  const openInfoWindow = () => {
+    infoWindow.setContent(content);
+    infoWindow.open({ map, anchor: marker });
+  };
+  const closeInfoWindow = () => infoWindow.close();
+  return {
+    marker,
+    listeners: [
+      marker.addListener('mouseover', openInfoWindow),
+      marker.addListener('click', openInfoWindow),
+      marker.addListener('mouseout', closeInfoWindow),
+    ],
+  };
 }
 
 function formatDuration(milliseconds?: number) {
@@ -158,8 +329,13 @@ function RouteMapPageContent() {
   const mapRef = useRef<GoogleMap | null>(null);
   const mapsApiRef = useRef<GoogleMapsApi | null>(null);
   const routeApiRef = useRef<GoogleRoutesLibrary['Route'] | null>(null);
-  const polylineRef = useRef<GooglePolyline | null>(null);
   const markersRef = useRef<GoogleMarker[]>([]);
+  const routePolylinesRef = useRef<GooglePolyline[]>([]);
+  const routeMarkersRef = useRef<GoogleMarker[]>([]);
+  const markerListenersRef = useRef<GoogleMapsEventListener[]>([]);
+  const infoWindowRef = useRef<GoogleInfoWindow | null>(null);
+  const [staffOptions, setStaffOptions] = useState<ScheduleStaffOption[]>([]);
+  const [teams, setTeams] = useState<ScheduleTeamOption[]>([]);
   const [entries, setEntries] = useState<ScheduleEntry[]>([]);
   const [selectedDate, setSelectedDate] = useState(getLocalDate);
   const [loadingEntries, setLoadingEntries] = useState(true);
@@ -170,6 +346,14 @@ function RouteMapPageContent() {
   const [route, setRoute] = useState<GoogleRoute | null>(null);
   const [orderedStops, setOrderedStops] = useState<RouteStop[]>([]);
 
+  const clearRouteDrawing = useCallback(() => {
+    routePolylinesRef.current.forEach((polyline) => polyline.setMap(null));
+    routePolylinesRef.current = [];
+    routeMarkersRef.current.forEach((marker) => marker.setMap(null));
+    routeMarkersRef.current = [];
+    infoWindowRef.current?.close();
+  }, []);
+
   useEffect(() => {
     const dateParam = new URLSearchParams(window.location.search).get('date');
     if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
@@ -179,12 +363,27 @@ function RouteMapPageContent() {
 
   useEffect(() => {
     let active = true;
-    client.get('/orders/scheduled/')
-      .then((payload: unknown) => {
+    Promise.all([
+      client.get('/orders/scheduled/'),
+      client.get('/orders/scheduled/assignees/'),
+      client.get('/orders/scheduled/teams/'),
+    ])
+      .then(([payload, staffPayload, teamPayload]: [unknown, unknown, unknown]) => {
         if (!Array.isArray(payload) || !payload.every(isScheduleEntry)) {
           throw new Error('The schedule API returned invalid entries.');
         }
-        if (active) setEntries(payload);
+        if (
+          !Array.isArray(staffPayload)
+          || !staffPayload.every(isScheduleStaffOption)
+          || !Array.isArray(teamPayload)
+          || !teamPayload.every(isScheduleTeamOption)
+        ) {
+          throw new Error('The schedule assignment API returned invalid entries.');
+        }
+        if (!active) return;
+        setEntries(payload);
+        setStaffOptions(staffPayload);
+        setTeams(teamPayload);
       })
       .catch((loadError: unknown) => {
         console.error('Unable to load scheduled orders for route planning.', loadError);
@@ -229,6 +428,7 @@ function RouteMapPageContent() {
       mapRef.current = map;
       mapsApiRef.current = mapsApi;
       routeApiRef.current = Route;
+      infoWindowRef.current = new mapsApi.InfoWindow();
       setMapReady(true);
     };
 
@@ -280,19 +480,137 @@ function RouteMapPageContent() {
       active = false;
       script?.remove();
       Reflect.deleteProperty(window, '__wildwashScheduleMapReady');
-      polylineRef.current?.setMap(null);
+      clearRouteDrawing();
       markersRef.current.forEach((marker) => marker.setMap(null));
       markersRef.current = [];
+      markerListenersRef.current.forEach((listener) => listener.remove());
+      markerListenersRef.current = [];
+      infoWindowRef.current?.close();
+      infoWindowRef.current = null;
       mapRef.current = null;
     };
-  }, []);
+  }, [clearRouteDrawing]);
 
   const dayEntries = useMemo(
     () => entries.filter((entry) => entry.date === selectedDate),
     [entries, selectedDate],
   );
+  const assignmentGroups = useMemo<AssignmentGroup[]>(() => {
+    const groups = new Map<string, string>();
+    dayEntries.forEach((entry) => {
+      groups.set(
+        getAssignmentKey(entry),
+        getAssignmentGroupLabel(entry, staffOptions, teams),
+      );
+    });
+    let colorIndex = 0;
+    return [...groups.entries()]
+      .sort((left, right) => left[1].localeCompare(right[1]))
+      .map(([key, label]) => ({
+        key,
+        label,
+        color: key === 'unassigned'
+          ? UNASSIGNED_COLOR
+          : ASSIGNMENT_COLORS[colorIndex++ % ASSIGNMENT_COLORS.length],
+      }));
+  }, [dayEntries, staffOptions, teams]);
+  const assignmentColorMap = useMemo(
+    () => new Map(assignmentGroups.map(({ key, color }) => [key, color])),
+    [assignmentGroups],
+  );
+  useEffect(() => {
+    const map = mapRef.current;
+    const mapsApi = mapsApiRef.current;
+    const infoWindow = infoWindowRef.current;
+    if (!mapReady || !map || !mapsApi || !infoWindow) return;
+
+    markersRef.current.forEach((marker) => marker.setMap(null));
+    markersRef.current = [];
+    markerListenersRef.current.forEach((listener) => listener.remove());
+    markerListenersRef.current = [];
+    infoWindow.close();
+
+    const bounds = new mapsApi.LatLngBounds();
+    let hasPinnedEntries = false;
+    const addressOnlyEntries: Array<{ entry: ScheduleEntry; index: number }> = [];
+    dayEntries.forEach((entry, index) => {
+      if (entry.location_latitude === null || entry.location_longitude === null) {
+        if (entry.location.trim()) addressOnlyEntries.push({ entry, index });
+        return;
+      }
+      const position = { lat: entry.location_latitude, lng: entry.location_longitude };
+      const assignmentKey = getAssignmentKey(entry);
+      const assignmentLabel = getAssignedNames(entry, staffOptions, teams);
+      const { marker, listeners } = createOrderMarker(
+        map,
+        mapsApi,
+        infoWindow,
+        entry,
+        position,
+        String(index + 1),
+        assignmentColorMap.get(assignmentKey) ?? UNASSIGNED_COLOR,
+        assignmentLabel,
+      );
+      markersRef.current.push(marker);
+      markerListenersRef.current.push(...listeners);
+      bounds.extend(position);
+      hasPinnedEntries = true;
+    });
+
+    if (hasPinnedEntries) map.fitBounds(bounds, 48);
+
+    let active = true;
+    if (addressOnlyEntries.length) {
+      const geocoder = new mapsApi.Geocoder();
+      void Promise.all(addressOnlyEntries.map(async ({ entry, index }) => {
+        try {
+          const result = await geocoder.geocode({ address: entry.location, region: 'KE' });
+          const position = result.results[0]?.geometry.location;
+          return position ? { entry, index, point: { lat: position.lat(), lng: position.lng() } } : null;
+        } catch {
+          return null;
+        }
+      })).then((geocodedEntries) => {
+        if (!active) return;
+        let hasGeocodedEntries = false;
+        geocodedEntries.forEach((geocoded) => {
+          if (!geocoded) return;
+          const assignmentKey = getAssignmentKey(geocoded.entry);
+          const assignmentLabel = getAssignedNames(geocoded.entry, staffOptions, teams);
+          const { marker, listeners } = createOrderMarker(
+            map,
+            mapsApi,
+            infoWindow,
+            geocoded.entry,
+            geocoded.point,
+            String(geocoded.index + 1),
+            assignmentColorMap.get(assignmentKey) ?? UNASSIGNED_COLOR,
+            assignmentLabel,
+          );
+          markersRef.current.push(marker);
+          markerListenersRef.current.push(...listeners);
+          bounds.extend(geocoded.point);
+          hasGeocodedEntries = true;
+        });
+        if (hasGeocodedEntries) map.fitBounds(bounds, 48);
+      });
+    }
+
+    return () => {
+      active = false;
+      markersRef.current.forEach((marker) => marker.setMap(null));
+      markersRef.current = [];
+      markerListenersRef.current.forEach((listener) => listener.remove());
+      markerListenersRef.current = [];
+      infoWindow.close();
+    };
+  }, [assignmentColorMap, dayEntries, mapReady, staffOptions, teams]);
   const pendingEntries = useMemo(
     () => dayEntries.filter((entry) => !entry.completed),
+    [dayEntries],
+  );
+  const completedEntries = useMemo(
+    () => dayEntries.filter((entry) => entry.completed),
     [dayEntries],
   );
   const completedCount = dayEntries.length - pendingEntries.length;
@@ -334,9 +652,7 @@ function RouteMapPageContent() {
     setError('');
     setRoute(null);
     setOrderedStops([]);
-    polylineRef.current?.setMap(null);
-    markersRef.current.forEach((marker) => marker.setMap(null));
-    markersRef.current = [];
+    clearRouteDrawing();
 
     try {
       const { routes } = await routeApiRef.current.computeRoutes({
@@ -351,11 +667,7 @@ function RouteMapPageContent() {
           'optimizedIntermediateWaypointIndices',
           'durationMillis',
           'distanceMeters',
-          'legs.durationMillis',
-          'legs.distanceMeters',
-          'legs.endLocation',
-          'legs.steps.instructions',
-          'legs.steps.distanceMeters',
+          'legs',
         ],
       });
       const calculatedRoute = routes?.[0];
@@ -377,40 +689,50 @@ function RouteMapPageContent() {
         lat: point.lat(),
         lng: point.lng(),
       }));
-      polylineRef.current = new mapsApi.Polyline({
-        map,
-        path,
-        strokeColor: '#dc2626',
-        strokeOpacity: 0.9,
-        strokeWeight: 5,
-      });
       const bounds = new mapsApi.LatLngBounds();
       path.forEach((point) => bounds.extend(point));
+      let hasLegPath = false;
+      calculatedRoute.legs?.forEach((leg, index) => {
+        const legPath = leg.path?.map((point) => ({ lat: point.lat(), lng: point.lng() }));
+        if (!legPath || legPath.length < 2) return;
+        const assignedStop = index < stops.length ? stops[index] : null;
+        const color = assignedStop
+          ? assignmentColorMap.get(getAssignmentKey(assignedStop)) ?? UNASSIGNED_COLOR
+          : '#475569';
+        routePolylinesRef.current.push(new mapsApi.Polyline({
+          map,
+          path: legPath,
+          strokeColor: color,
+          strokeOpacity: 0.9,
+          strokeWeight: 5,
+        }));
+        hasLegPath = true;
+      });
+      if (!hasLegPath) {
+        routePolylinesRef.current.push(new mapsApi.Polyline({
+          map,
+          path,
+          strokeColor: '#dc2626',
+          strokeOpacity: 0.9,
+          strokeWeight: 5,
+        }));
+      }
 
       const startMarker = new mapsApi.Marker({
         map,
         position: path[0],
         title: 'Start and return: W22F+89H, Juja',
         label: 'S',
+        icon: {
+          path: mapsApi.SymbolPath.CIRCLE,
+          fillColor: '#334155',
+          fillOpacity: 1,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+          scale: 9,
+        },
       });
-      markersRef.current.push(startMarker);
-      stops.forEach((stop, index) => {
-        const legEnd = calculatedRoute.legs?.[index]?.endLocation;
-        const position = legEnd
-          ? { lat: legEnd.lat(), lng: legEnd.lng() }
-          : stop.location_latitude !== null && stop.location_longitude !== null
-            ? { lat: stop.location_latitude, lng: stop.location_longitude }
-            : null;
-        if (!position) return;
-        const marker = new mapsApi.Marker({
-          map,
-          position,
-          title: `${index + 1}. ${stop.title}${stop.customer ? ` — ${stop.customer}` : ''}`,
-          label: String(index + 1),
-        });
-        markersRef.current.push(marker);
-        bounds.extend(position);
-      });
+      routeMarkersRef.current.push(startMarker);
       map.fitBounds(bounds, 48);
       setRoute(calculatedRoute);
       setOrderedStops(stops);
@@ -422,7 +744,7 @@ function RouteMapPageContent() {
     } finally {
       setCalculating(false);
     }
-  }, [calculating, routableStops]);
+  }, [assignmentColorMap, calculating, clearRouteDrawing, routableStops, staffOptions, teams]);
 
   const googleMapsDirectionsUrl = useMemo(() => {
     if (!orderedStops.length || orderedStops.length > 9) return null;
@@ -468,9 +790,7 @@ function RouteMapPageContent() {
                 setSelectedDate(event.target.value);
                 setRoute(null);
                 setOrderedStops([]);
-                polylineRef.current?.setMap(null);
-                markersRef.current.forEach((marker) => marker.setMap(null));
-                markersRef.current = [];
+                clearRouteDrawing();
               }}
               className="bg-transparent text-sm outline-none"
             />
@@ -532,6 +852,33 @@ function RouteMapPageContent() {
           </section>
 
           <aside className="space-y-4">
+            {assignmentGroups.length > 0 && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <h2 className="font-semibold">Assignments for this day</h2>
+                <ul className="mt-3 space-y-2">
+                  {assignmentGroups.map((group) => {
+                    const groupEntries = dayEntries.filter((entry) => getAssignmentKey(entry) === group.key);
+                    const groupCompleted = groupEntries.filter((entry) => entry.completed).length;
+                    return (
+                      <li key={group.key} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="h-3 w-3 shrink-0 rounded-full"
+                            style={{ backgroundColor: group.color }}
+                          />
+                          <span className="truncate font-medium">{group.label}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
+                          {groupEntries.length} jobs · {groupCompleted} done
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <h2 className="font-semibold">Route stops</h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -562,6 +909,8 @@ function RouteMapPageContent() {
                   )}
                   {(route ? orderedStops : routableStops).map((stop, index) => {
                     const leg = summaryLegs[index];
+                    const assignmentKey = getAssignmentKey(stop);
+                    const assignmentLabel = getAssignedNames(stop, staffOptions, teams);
                     return (
                       <li key={stop.id} className="rounded-lg border border-slate-100 p-2.5 dark:border-slate-800">
                         <div className="flex items-start gap-3">
@@ -572,6 +921,14 @@ function RouteMapPageContent() {
                             <span className="block truncate text-sm font-semibold">{stop.title}</span>
                             <span className="block truncate text-xs text-slate-500">
                               {[stop.customer, stop.location].filter(Boolean).join(' · ') || 'Customer location pin'}
+                            </span>
+                            <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium">
+                              <span
+                                aria-hidden="true"
+                                className="h-2.5 w-2.5 rounded-full"
+                                style={{ backgroundColor: assignmentColorMap.get(assignmentKey) ?? UNASSIGNED_COLOR }}
+                              />
+                              {assignmentLabel}
                             </span>
                             <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">
                               Scheduled {stop.time.slice(0, 5)}
@@ -629,6 +986,32 @@ function RouteMapPageContent() {
                 </p>
               )}
             </section>
+
+            {completedEntries.length > 0 && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <h2 className="font-semibold">Completed jobs</h2>
+                <ul className="mt-3 space-y-2">
+                  {completedEntries.map((entry) => {
+                    const assignmentKey = getAssignmentKey(entry);
+                    return (
+                      <li key={entry.id} className="flex items-start gap-2 text-sm">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: assignmentColorMap.get(assignmentKey) ?? UNASSIGNED_COLOR }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{entry.title}</span>
+                          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                            {entry.time.slice(0, 5)} · {getAssignedNames(entry, staffOptions, teams)}
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
 
             {missingLocationEntries.length > 0 && (
               <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/20">
