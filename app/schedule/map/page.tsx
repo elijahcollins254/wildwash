@@ -354,6 +354,7 @@ function RouteMapPageContent() {
   const [mapError, setMapError] = useState('');
   const [route, setRoute] = useState<GoogleRoute | null>(null);
   const [orderedStops, setOrderedStops] = useState<RouteStop[]>([]);
+  const autoOptimizeStartedRef = useRef(false);
 
   const clearRouteDrawing = useCallback(() => {
     routePolylinesRef.current.forEach((polyline) => polyline.setMap(null));
@@ -369,6 +370,10 @@ function RouteMapPageContent() {
       setSelectedDate(dateParam);
     }
   }, []);
+
+  useEffect(() => {
+    autoOptimizeStartedRef.current = false;
+  }, [selectedDate]);
 
   useEffect(() => {
     let active = true;
@@ -762,6 +767,19 @@ function RouteMapPageContent() {
     }
   }, [assignmentColorMap, calculating, clearRouteDrawing, routableStops, staffOptions, teams]);
 
+  useEffect(() => {
+    if (
+      !mapReady
+      || loadingEntries
+      || calculating
+      || routableStops.length === 0
+      || route
+      || autoOptimizeStartedRef.current
+    ) return;
+    autoOptimizeStartedRef.current = true;
+    void optimizeRoute();
+  }, [calculating, loadingEntries, mapReady, optimizeRoute, route, routableStops.length]);
+
   const googleMapsDirectionsUrl = useMemo(() => {
     if (!orderedStops.length || orderedStops.length > 9) return null;
     const waypointValue = (stop: RouteStop) =>
@@ -804,6 +822,7 @@ function RouteMapPageContent() {
               value={selectedDate}
               onChange={(event) => {
                 setSelectedDate(event.target.value);
+                autoOptimizeStartedRef.current = false;
                 setRoute(null);
                 setOrderedStops([]);
                 clearRouteDrawing();

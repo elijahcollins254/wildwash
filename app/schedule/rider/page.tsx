@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import RouteGuard from '@/components/RouteGuard';
 import { client } from '@/lib/api/client';
@@ -160,6 +160,8 @@ function RiderScheduleContent() {
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState('');
   const [mapError, setMapError] = useState('');
+  const autoLocationStartedRef = useRef(false);
+  const autoDirectionsStartedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -170,8 +172,15 @@ function RiderScheduleContent() {
         }
         if (active) {
           const sorted = [...payload].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+          const today = new Date();
+          const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
           setOrders(sorted);
-          setSelectedOrderId(sorted.find((order) => !order.completed)?.id ?? sorted[0]?.id ?? null);
+          setSelectedOrderId(
+            sorted.find((order) => !order.completed && order.date === todayKey)?.id
+              ?? sorted.find((order) => !order.completed)?.id
+              ?? sorted[0]?.id
+              ?? null,
+          );
         }
       })
       .catch((loadError: unknown) => {
@@ -261,12 +270,17 @@ function RiderScheduleContent() {
   }, [activeTab]);
 
   const selectedOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
+  const todayKey = (() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  })();
   const visibleOrders = useMemo(() => orders.filter((order) => {
+    if (order.date !== todayKey) return false;
     if (orderFilter === 'completed') return order.completed;
     if (orderFilter === 'upcoming') return !order.completed;
     return true;
-  }), [orderFilter, orders]);
-  const routableOrders = orders.filter((order) => !order.completed);
+  }), [orderFilter, orders, todayKey]);
+  const routableOrders = orders.filter((order) => order.date === todayKey && !order.completed);
   const destination: Point | string | null = selectedOrder
     ? selectedOrder.location_latitude !== null && selectedOrder.location_longitude !== null
       ? { lat: selectedOrder.location_latitude, lng: selectedOrder.location_longitude }
@@ -281,7 +295,7 @@ function RiderScheduleContent() {
     }).toString()}`
     : null;
 
-  function getRiderLocation() {
+  const getRiderLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setMapError('This device does not support location access.');
       return;
@@ -303,9 +317,15 @@ function RiderScheduleContent() {
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
     );
-  }
+  }, []);
 
-  async function getDirections() {
+  useEffect(() => {
+    if (activeTab !== 'map' || autoLocationStartedRef.current) return;
+    autoLocationStartedRef.current = true;
+    getRiderLocation();
+  }, [activeTab, getRiderLocation]);
+
+  const getDirections = useCallback(async () => {
     if (!selectedOrder || !destination || !riderPosition || !routeApiRef.current || !mapRef.current || calculating) return;
     setCalculating(true);
     setMapError('');
@@ -372,7 +392,19 @@ function RiderScheduleContent() {
     } finally {
       setCalculating(false);
     }
-  }
+  }, [calculating, destination, mapReady, riderPosition, selectedOrder]);
+
+  useEffect(() => {
+    if (
+      !mapReady
+      || !riderPosition
+      || !selectedOrder
+      || !destination
+      || autoDirectionsStartedRef.current
+    ) return;
+    autoDirectionsStartedRef.current = true;
+    void getDirections();
+  }, [destination, getDirections, mapReady, riderPosition, selectedOrder]);
 
   const leg = route?.legs?.[0];
 

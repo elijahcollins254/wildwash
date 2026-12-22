@@ -208,7 +208,7 @@ export default function NavBar() {
             )}
             {isScheduleStaff && !isAdmin && (
               <Link
-                href="/staff/schedule"
+                href={isRider ? '/schedule/rider' : '/staff/schedule'}
                 className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                 title="My assigned schedule">
                 <FiCalendar className="w-6 h-6" />
@@ -404,7 +404,7 @@ export default function NavBar() {
             )}
             {isScheduleStaff && !isAdmin && (
               <Link
-                href="/staff/schedule"
+                href={isRider ? '/schedule/rider' : '/staff/schedule'}
                 className="flex flex-col items-center justify-center p-4 rounded-xl bg-gradient-to-br from-red-50 to-orange-100 dark:from-red-900/30 dark:to-orange-800/30 hover:from-red-100 hover:to-orange-200 dark:hover:from-red-900/50 dark:hover:to-orange-800/50 transition-colors group"
                 onClick={() => setAppsOpen(false)}>
                 <FiCalendar className="w-8 h-8 text-red-600 dark:text-red-400 mb-2 group-hover:scale-110 transition-transform" />
