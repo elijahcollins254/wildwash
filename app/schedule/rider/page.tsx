@@ -35,7 +35,10 @@ type ScheduledOrder = {
 };
 
 type Point = { lat: number; lng: number };
-type GoogleLatLng = { lat: () => number; lng: () => number };
+type GoogleLatLng = {
+  lat: (() => number) | number;
+  lng: (() => number) | number;
+};
 type GoogleBounds = { extend: (point: Point) => void };
 type GoogleMap = { fitBounds: (bounds: GoogleBounds, padding?: number) => void };
 type GooglePolyline = { setMap: (map: GoogleMap | null) => void };
@@ -130,6 +133,12 @@ function formatDuration(milliseconds?: number) {
   const minutes = Math.round(milliseconds / 60000);
   const hours = Math.floor(minutes / 60);
   return hours ? `${hours} hr ${minutes % 60} min` : `${minutes} min`;
+}
+
+function toPoint(value: GoogleLatLng): Point | null {
+  const lat = typeof value.lat === 'function' ? value.lat() : value.lat;
+  const lng = typeof value.lng === 'function' ? value.lng() : value.lng;
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
 function RiderScheduleContent() {
@@ -310,7 +319,7 @@ function RiderScheduleContent() {
         destination,
         travelMode: 'DRIVING',
         routingPreference: 'TRAFFIC_AWARE',
-        fields: ['path', 'durationMillis', 'distanceMeters', 'legs.durationMillis', 'legs.distanceMeters', 'legs.startLocation', 'legs.endLocation', 'legs.steps.instructions', 'legs.steps.distanceMeters'],
+        fields: ['path', 'durationMillis', 'distanceMeters', 'legs'],
       });
       const calculatedRoute = routes?.[0];
       if (!calculatedRoute?.path?.length || !calculatedRoute.legs?.length) {
@@ -319,7 +328,13 @@ function RiderScheduleContent() {
       const map = mapRef.current;
       const mapsApi = mapsApiRef.current;
       if (!map || !mapsApi) return;
-      const path = calculatedRoute.path.map((point) => ({ lat: point.lat(), lng: point.lng() }));
+      const path = calculatedRoute.path.flatMap((point) => {
+        const normalizedPoint = toPoint(point);
+        return normalizedPoint ? [normalizedPoint] : [];
+      });
+      if (path.length < 2) {
+        throw new Error('Google Maps returned an invalid route path. Please try again.');
+      }
       polylineRef.current = new mapsApi.Polyline({
         map,
         path,
@@ -337,7 +352,7 @@ function RiderScheduleContent() {
       }));
       const end = calculatedRoute.legs[0].endLocation;
       const endPoint = end
-        ? { lat: end.lat(), lng: end.lng() }
+        ? toPoint(end)
         : typeof destination === 'string' ? null : destination;
       if (endPoint) {
         markersRef.current.push(new mapsApi.Marker({
