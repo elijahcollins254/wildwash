@@ -28,6 +28,7 @@ import {
 
 type ScheduledOrder = {
   id: number;
+  order_code: string;
   title: string;
   customer: string;
   source: OrderSource | '';
@@ -54,12 +55,22 @@ type ScheduledOrder = {
   rating_template: number | null;
   assigned_staff: number[];
   assigned_teams: number[];
+  services: number[];
+  service_details: Array<{ id: number; name: string; price: string | number }>;
+  estimated_total: string | number;
+  rider_sms_sent?: boolean | null;
   customer_rating?: {
     rating: number;
     feedback: string;
     created_at: string;
     updated_at: string;
   } | null;
+};
+
+type ServiceOption = {
+  id: number;
+  name: string;
+  price: number;
 };
 
 type StaffOption = {
@@ -158,6 +169,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
   const order = value as Record<string, unknown>;
   return (
     typeof order.id === 'number' &&
+    typeof order.order_code === 'string' &&
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
     typeof order.source === 'string' &&
@@ -194,6 +206,18 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     order.assigned_staff.every((id) => typeof id === 'number') &&
     Array.isArray(order.assigned_teams) &&
     order.assigned_teams.every((id) => typeof id === 'number') &&
+    Array.isArray(order.services) &&
+    order.services.every((id) => typeof id === 'number') &&
+    Array.isArray(order.service_details) &&
+    order.service_details.every((service) =>
+      typeof service === 'object'
+      && service !== null
+      && typeof service.id === 'number'
+      && typeof service.name === 'string'
+      && (typeof service.price === 'number' || typeof service.price === 'string'),
+    ) &&
+    (typeof order.estimated_total === 'number' || typeof order.estimated_total === 'string') &&
+    (order.rider_sms_sent === undefined || order.rider_sms_sent === null || typeof order.rider_sms_sent === 'boolean') &&
     (order.reminder_template === null || typeof order.reminder_template === 'number') &&
     (order.rating_template === null || typeof order.rating_template === 'number') &&
     (order.customer_rating === undefined ||
@@ -279,6 +303,9 @@ function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [teams, setTeams] = useState<ScheduleTeam[]>([]);
+  const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [serviceToAddId, setServiceToAddId] = useState('');
   const [messageTemplates, setMessageTemplates] = useState<ScheduleMessageTemplate[]>([]);
   const [selectedDate, setSelectedDate] = useState('');
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
@@ -315,7 +342,64 @@ function ScheduleCalendar() {
     rating_template: null as number | null,
     assigned_staff: [] as number[],
     assigned_teams: [] as number[],
+    services: [] as number[],
   });
+
+  useEffect(() => {
+    let active = true;
+    async function loadServices() {
+      try {
+        let url = '/services/';
+        const services: ServiceOption[] = [];
+        while (url) {
+          const payload = await client.get(url) as unknown;
+          const page = Array.isArray(payload)
+            ? { results: payload, next: null }
+            : payload && typeof payload === 'object' && 'results' in payload
+              ? payload as { results: unknown; next?: unknown }
+              : null;
+          if (!page || !Array.isArray(page.results)) {
+            throw new Error('The services API returned an invalid response.');
+          }
+          for (const value of page.results) {
+            if (!value || typeof value !== 'object') {
+              throw new Error('The services API returned an invalid service.');
+            }
+            const service = value as Record<string, unknown>;
+            const price = typeof service.price === 'number' || typeof service.price === 'string'
+              ? Number(service.price)
+              : Number.NaN;
+            if (
+              typeof service.id !== 'number'
+              || typeof service.name !== 'string'
+              || !Number.isFinite(price)
+              || price < 0
+            ) {
+              throw new Error('The services API returned an invalid service.');
+            }
+            services.push({ id: service.id, name: service.name, price });
+          }
+          if (typeof page.next === 'string' && page.next) {
+            const nextUrl = new URL(page.next, window.location.origin);
+            url = `${nextUrl.pathname}${nextUrl.search}`;
+          } else {
+            url = '';
+          }
+        }
+        if (active) setServiceOptions(services);
+      } catch (loadError) {
+        console.error('Unable to load services for scheduled orders.', loadError);
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load services.');
+      } finally {
+        if (active) setServicesLoading(false);
+      }
+    }
+
+    void loadServices();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -455,7 +539,9 @@ function ScheduleCalendar() {
       rating_template: null,
       assigned_staff: [],
       assigned_teams: [],
+      services: [],
     });
+    setServiceToAddId('');
     setError('');
     setShowForm(true);
   }
@@ -480,7 +566,9 @@ function ScheduleCalendar() {
       rating_template: order.rating_template,
       assigned_staff: order.assigned_staff,
       assigned_teams: order.assigned_teams,
+      services: order.services,
     });
+    setServiceToAddId('');
     setError('');
     setShowForm(true);
   }
@@ -506,6 +594,7 @@ function ScheduleCalendar() {
         rating_template: form.rating_template,
         assigned_staff: form.assigned_staff,
         assigned_teams: form.assigned_teams,
+        services: form.services,
       };
       const saved = normalizeScheduledOrder(
         editingOrderId === null
@@ -516,6 +605,13 @@ function ScheduleCalendar() {
         editingOrderId === null
           ? [...current, saved]
           : current.map((entry) => (entry.id === saved.id ? saved : entry)),
+      );
+      setSuccess(
+        saved.rider_sms_sent === false
+          ? 'Order saved, but SMS notification to one or more newly assigned riders failed.'
+          : editingOrderId === null
+            ? 'Scheduled order saved.'
+            : 'Scheduled order updated.',
       );
       setSelectedDate(saved.date);
       setVisibleMonth(fromDateKey(saved.date));
@@ -536,8 +632,10 @@ function ScheduleCalendar() {
         reminder_lead_minutes: 1440,
         assigned_staff: [],
         assigned_teams: [],
+        services: [],
         date: saved.date,
       }));
+      setServiceToAddId('');
       setEditingOrderId(null);
       setShowForm(false);
     } catch (saveError) {
@@ -925,6 +1023,86 @@ function ScheduleCalendar() {
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                 />
               </label>
+              <section className="sm:col-span-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700" aria-label="Order services">
+                <h3 className="text-sm font-semibold">Services</h3>
+                <p className="mb-3 mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Add one or more services. The estimate uses current catalogue prices, and the order ID type follows the first service added.
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select
+                    aria-label="Choose a service"
+                    value={serviceToAddId}
+                    onChange={(event) => setServiceToAddId(event.target.value)}
+                    disabled={servicesLoading || serviceOptions.every((service) => form.services.includes(service.id))}
+                    className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                  >
+                    <option value="">
+                      {servicesLoading ? 'Loading services…' : serviceOptions.length ? 'Select a service' : 'No services available'}
+                    </option>
+                    {serviceOptions
+                      .filter((service) => !form.services.includes(service.id))
+                      .map((service) => (
+                        <option key={service.id} value={service.id}>
+                          {service.name} — KES {service.price.toLocaleString('en-KE', { minimumFractionDigits: 2 })}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!serviceToAddId}
+                    onClick={() => {
+                      const service = serviceOptions.find((option) => option.id === Number(serviceToAddId));
+                      if (!service || form.services.includes(service.id)) return;
+                      setForm((current) => ({
+                        ...current,
+                        title: current.title || service.name,
+                        services: [...current.services, service.id],
+                      }));
+                      setServiceToAddId('');
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Add service
+                  </button>
+                </div>
+                {form.services.length > 0 && (
+                  <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                    {form.services.map((serviceId) => {
+                      const service = serviceOptions.find((option) => option.id === serviceId);
+                      return (
+                        <li key={serviceId} className="flex items-center justify-between gap-3 py-2 text-sm">
+                          <span>{service?.name ?? `Service #${serviceId}`}</span>
+                          <span className="ml-auto text-slate-600 dark:text-slate-300">
+                            {service ? `KES ${service.price.toLocaleString('en-KE', { minimumFractionDigits: 2 })}` : 'Price unavailable'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setForm((current) => ({
+                              ...current,
+                              services: current.services.filter((id) => id !== serviceId),
+                            }))}
+                            aria-label={`Remove ${service?.name ?? 'service'}`}
+                            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p className="mt-3 border-t border-slate-100 pt-3 text-right text-sm font-semibold dark:border-slate-800">
+                  Estimated total: KES {form.services
+                    .reduce((total, id) => total + (serviceOptions.find((service) => service.id === id)?.price ?? 0), 0)
+                    .toLocaleString('en-KE', { minimumFractionDigits: 2 })}
+                </p>
+                {servicesLoading === false && serviceOptions.length === 0 && (
+                  <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+                    The service catalogue is unavailable. You can still save this order without services.
+                  </p>
+                )}
+              </section>
               <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2">
                 <label>
                   <span className="mb-1.5 block text-sm font-medium">Customer</span>
