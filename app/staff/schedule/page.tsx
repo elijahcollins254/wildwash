@@ -55,9 +55,7 @@ function StaffSchedule() {
 
   useEffect(() => {
     let active = true;
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    setSelectedDate(dateKey(tomorrow));
+    setSelectedDate(dateKey(new Date()));
 
     client.get('/orders/scheduled/')
       .then((response: unknown) => {
@@ -117,13 +115,11 @@ function StaffSchedule() {
               <button
                 type="button"
                 onClick={() => {
-                  const tomorrow = new Date();
-                  tomorrow.setDate(tomorrow.getDate() + 1);
-                  setSelectedDate(dateKey(tomorrow));
+                  setSelectedDate(dateKey(new Date()));
                 }}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-950/30"
               >
-                Tomorrow
+                Today
               </button>
               <button type="button" onClick={() => changeDay(1)} aria-label="Next day" className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">Next</button>
             </div>
