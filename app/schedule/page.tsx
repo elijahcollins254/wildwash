@@ -1372,7 +1372,12 @@ function ScheduleCalendar() {
               </div>
             </div>
 
-            <div className="space-y-3 p-4">
+            <div
+              role="region"
+              aria-label="Orders for selected day"
+              tabIndex={0}
+              className="max-h-[45vh] space-y-3 overflow-y-auto overscroll-contain p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500 lg:max-h-[calc(100dvh-20rem)]"
+            >
               {scheduleLoading ? (
                 <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Loading scheduled orders…</p>
               ) : selectedOrders.length === 0 ? (
