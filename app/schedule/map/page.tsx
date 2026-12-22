@@ -46,7 +46,10 @@ type RouteStop = ScheduleEntry & {
 };
 
 type Point = { lat: number; lng: number };
-type GoogleLatLng = { lat: () => number; lng: () => number };
+type GoogleLatLng = {
+  lat: (() => number) | number;
+  lng: (() => number) | number;
+};
 type GoogleBounds = {
   extend: (point: Point) => void;
 };
@@ -161,6 +164,12 @@ function getLocalDate() {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function toPoint(value: GoogleLatLng): Point | null {
+  const lat = typeof value.lat === 'function' ? value.lat() : value.lat;
+  const lng = typeof value.lng === 'function' ? value.lng() : value.lng;
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
 function isScheduleEntry(value: unknown): value is ScheduleEntry {
@@ -566,7 +575,8 @@ function RouteMapPageContent() {
         try {
           const result = await geocoder.geocode({ address: entry.location, region: 'KE' });
           const position = result.results[0]?.geometry.location;
-          return position ? { entry, index, point: { lat: position.lat(), lng: position.lng() } } : null;
+          const point = position ? toPoint(position) : null;
+          return point ? { entry, index, point } : null;
         } catch {
           return null;
         }
@@ -685,15 +695,21 @@ function RouteMapPageContent() {
       const mapsApi = mapsApiRef.current;
       if (!map || !mapsApi) return;
 
-      const path = calculatedRoute.path.map((point) => ({
-        lat: point.lat(),
-        lng: point.lng(),
-      }));
+      const path = calculatedRoute.path.flatMap((point) => {
+        const normalizedPoint = toPoint(point);
+        return normalizedPoint ? [normalizedPoint] : [];
+      });
+      if (path.length < 2) {
+        throw new Error('Google Maps returned an invalid route path. Please try again.');
+      }
       const bounds = new mapsApi.LatLngBounds();
       path.forEach((point) => bounds.extend(point));
       let hasLegPath = false;
       calculatedRoute.legs?.forEach((leg, index) => {
-        const legPath = leg.path?.map((point) => ({ lat: point.lat(), lng: point.lng() }));
+        const legPath = leg.path?.flatMap((point) => {
+          const normalizedPoint = toPoint(point);
+          return normalizedPoint ? [normalizedPoint] : [];
+        });
         if (!legPath || legPath.length < 2) return;
         const assignedStop = index < stops.length ? stops[index] : null;
         const color = assignedStop
