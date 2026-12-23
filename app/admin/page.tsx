@@ -39,6 +39,7 @@ import {
   RefreshCw,
   MapPin,
   Eye,
+  FileText,
 } from "lucide-react";
 import { FiRefreshCw, FiSearch, FiDownload, FiInbox, FiCheck } from "react-icons/fi";
 import { useOrderEvents } from "@/lib/hooks/useOrderEvents";
@@ -2624,6 +2625,12 @@ export default function AdminPage(): React.ReactElement {
             </div>
 
             <div className="flex gap-3 items-center">
+              <Link
+                href="/admin/balance-sheet"
+                className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10"
+              >
+                <FileText className="w-4 h-4" /> Balance sheet
+              </Link>
               <button
                 onClick={refreshAll}
                 className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 dark:bg-white/5"
