@@ -169,7 +169,7 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
   const order = value as Record<string, unknown>;
   return (
     typeof order.id === 'number' &&
-    typeof order.order_code === 'string' &&
+    (order.order_code === undefined || typeof order.order_code === 'string') &&
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
     typeof order.source === 'string' &&
@@ -206,17 +206,19 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     order.assigned_staff.every((id) => typeof id === 'number') &&
     Array.isArray(order.assigned_teams) &&
     order.assigned_teams.every((id) => typeof id === 'number') &&
-    Array.isArray(order.services) &&
-    order.services.every((id) => typeof id === 'number') &&
-    Array.isArray(order.service_details) &&
-    order.service_details.every((service) =>
+    (order.services === undefined ||
+      (Array.isArray(order.services) && order.services.every((id) => typeof id === 'number'))) &&
+    (order.service_details === undefined ||
+      (Array.isArray(order.service_details) && order.service_details.every((service) =>
       typeof service === 'object'
       && service !== null
       && typeof service.id === 'number'
       && typeof service.name === 'string'
       && (typeof service.price === 'number' || typeof service.price === 'string'),
-    ) &&
-    (typeof order.estimated_total === 'number' || typeof order.estimated_total === 'string') &&
+      ))) &&
+    (order.estimated_total === undefined ||
+      typeof order.estimated_total === 'number' ||
+      typeof order.estimated_total === 'string') &&
     (order.rider_sms_sent === undefined || order.rider_sms_sent === null || typeof order.rider_sms_sent === 'boolean') &&
     (order.reminder_template === null || typeof order.reminder_template === 'number') &&
     (order.rating_template === null || typeof order.rating_template === 'number') &&
@@ -242,6 +244,7 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
   }
   return {
     ...value,
+    order_code: typeof value.order_code === 'string' ? value.order_code : '',
     time: value.time.slice(0, 5),
     reminder_sent_at: typeof value.reminder_sent_at === 'string' ? value.reminder_sent_at : null,
     automatic_reminder_sent_at:
@@ -254,6 +257,12 @@ function normalizeScheduledOrder(value: unknown): ScheduledOrder {
       typeof value.rating_request_last_error === 'string' ? value.rating_request_last_error : '',
     assigned_staff: value.assigned_staff,
     assigned_teams: value.assigned_teams,
+    services: Array.isArray(value.services) ? value.services : [],
+    service_details: Array.isArray(value.service_details) ? value.service_details : [],
+    estimated_total:
+      typeof value.estimated_total === 'number' || typeof value.estimated_total === 'string'
+        ? value.estimated_total
+        : '0.00',
     reminder_template: value.reminder_template,
     rating_template: value.rating_template,
     customer_rating: value.customer_rating ?? null,
