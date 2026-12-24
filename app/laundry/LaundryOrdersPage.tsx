@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   MapPin,
   MessageSquareText,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -169,6 +170,20 @@ function apiErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
+function orderDraft(order: LaundryOrder): OrderDraft {
+  return {
+    customer_name: order.customer_name || displayName(order),
+    customer_phone: phoneNumber(order),
+    pickup_address: order.pickup_address || "",
+    dropoff_address: order.dropoff_address || "",
+    items: String(order.items ?? 1),
+    price: order.price == null ? "" : String(order.price),
+    payment_method: order.payment_method || "",
+    description: order.description || "",
+    status: order.status,
+  };
+}
+
 function getLocationId(user: UserInfo | null) {
   if (typeof user?.service_location === "number") return user.service_location;
   return user?.service_location?.id;
@@ -219,6 +234,7 @@ export default function LaundryOrdersPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<LaundryOrder | null>(null);
   const [detailDraft, setDetailDraft] = useState<OrderDraft>(EMPTY_DRAFT);
+  const [editingDetails, setEditingDetails] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createDraft, setCreateDraft] = useState<OrderDraft>(EMPTY_DRAFT);
   const [locations, setLocations] = useState<LaundryLocation[]>([]);
@@ -301,18 +317,10 @@ export default function LaundryOrdersPage({
 
   const openOrder = (order: LaundryOrder) => {
     setSelected(order);
+    setEditingDetails(false);
     setSelectedRiderId("");
     setRiderSmsTask("pickup");
-    setDetailDraft({
-      customer_name: order.customer_name || displayName(order),
-      customer_phone: phoneNumber(order),
-      pickup_address: order.pickup_address || "",
-      dropoff_address: order.dropoff_address || "",
-      items: String(order.items ?? 1),
-      price: order.price == null ? "" : String(order.price),
-      payment_method: order.payment_method || "",
-      description: order.description || "",
-    });
+    setDetailDraft(orderDraft(order));
     setCashAmount(String(order.payment_summary?.payable_amount ?? order.price ?? ""));
     setError("");
     setNotice("");
@@ -381,11 +389,8 @@ export default function LaundryOrdersPage({
     try {
       const updated = await client.patch(`/orders/laundry/${encodeURIComponent(selected.code)}/`, payload);
       setSelected(updated);
-      setDetailDraft({
-        ...detailDraft,
-        customer_name: updated.customer_name || detailDraft.customer_name,
-        customer_phone: updated.customer_phone || detailDraft.customer_phone,
-      });
+      setDetailDraft(orderDraft(updated));
+      setEditingDetails(false);
       setCashAmount(String(updated.payment_summary?.payable_amount ?? updated.price ?? ""));
       setOrders((current) => current.map((order) => order.code === selected.code ? updated : order));
       setNotice("Order details saved.");
@@ -668,17 +673,28 @@ export default function LaundryOrdersPage({
           <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 md:items-center md:justify-center md:p-4" onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelected(null);
           }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-4 shadow-2xl dark:bg-slate-900 sm:p-5 md:h-auto md:max-h-[90vh] md:rounded-2xl">
+            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-2xl overflow-y-auto bg-white p-3 shadow-2xl dark:bg-slate-900 sm:p-4 md:h-auto md:max-h-[90vh] md:rounded-2xl">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Order details</p>
                   <h2 id="order-panel-title" className="mt-0.5 text-xl font-bold">{selected.code}</h2>
-                  <div className="mt-1"><StatusPill status={selected.status} /></div>
+                  {!editingDetails && <div className="mt-1"><StatusPill status={selected.status} /></div>}
                 </div>
-                <button type="button" aria-label="Close order details" onClick={() => setSelected(null)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} /></button>
+                <div className="flex items-center gap-1">
+                  {(manager || isPartnerView) && !editingDetails && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDetails(true)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <Pencil size={14} /> Edit
+                    </button>
+                  )}
+                  <button type="button" aria-label="Close order details" onClick={() => setSelected(null)} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} /></button>
+                </div>
               </div>
 
-              <div className="mb-3 grid gap-2 sm:grid-cols-2">
+              {(!editingDetails || riderView) && <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 <InfoCard icon={<UserRound size={17} />} label="Customer" value={displayName(selected)} />
                 <InfoCard icon={<MessageSquareText size={17} />} label="Phone" value={customerPhone || "Not provided"} />
                 <InfoCard icon={<ArrowDownLeft size={17} />} label="From" value={selected.pickup_address || "Not provided"} />
@@ -699,14 +715,13 @@ export default function LaundryOrdersPage({
                     <InfoCard icon={<Truck size={17} />} label="Delivery rider" value={assignedRiderName(selected.delivery_rider)} />
                   </>
                 )}
-              </div>
+              </div>}
 
               {manager ? (
                 <>
-                  <form onSubmit={saveOrder} className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                  {editingDetails && <form onSubmit={saveOrder} className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <div className="flex items-center justify-between">
                       <h3 className="font-semibold">Update order</h3>
-                      <span className="text-xs text-slate-500">Changes are saved to the order record</span>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Field label="Customer name"><input required value={detailDraft.customer_name} onChange={(event) => setDetailDraft({ ...detailDraft, customer_name: event.target.value })} /></Field>
@@ -734,12 +749,20 @@ export default function LaundryOrdersPage({
                       <textarea rows={3} value={detailDraft.description} onChange={(event) => setDetailDraft({ ...detailDraft, description: event.target.value })} placeholder="Stains, garment handling, customer instructions…" />
                     </Field>
                     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => { setDetailDraft(orderDraft(selected)); setEditingDetails(false); setError(""); }}
+                        className="inline-flex h-10 items-center rounded-lg border border-slate-200 px-4 text-sm font-semibold dark:border-slate-700"
+                      >
+                        Cancel
+                      </button>
                       <button type="submit" disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-60">
                         {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />} Save changes
                       </button>
                     </div>
-                  </form>
+                  </form>}
 
                   <div className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <h3 className="text-sm font-semibold">Customer messages</h3>
@@ -823,10 +846,9 @@ export default function LaundryOrdersPage({
                   </form>
                 </>
               ) : isPartnerView ? (
-                <form onSubmit={saveOrder} className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                editingDetails ? <form onSubmit={saveOrder} className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                   <div>
                     <h3 className="font-semibold">Partner processing</h3>
-                    <p className="mt-1 text-xs text-slate-500">Update processing progress and laundry notes for this assigned order.</p>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Field label="Order status">
@@ -847,12 +869,20 @@ export default function LaundryOrdersPage({
                     <textarea rows={3} value={detailDraft.description} onChange={(event) => setDetailDraft({ ...detailDraft, description: event.target.value })} placeholder="Processing notes and garment handling…" />
                   </Field>
                   {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => { setDetailDraft(orderDraft(selected)); setEditingDetails(false); setError(""); }}
+                      className="inline-flex h-10 items-center rounded-lg border border-slate-200 px-4 text-sm font-semibold dark:border-slate-700"
+                    >
+                      Cancel
+                    </button>
                     <button type="submit" disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-60">
                       {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />} Save progress
                     </button>
                   </div>
-                </form>
+                </form> : null
               ) : (
                 <section className="rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
                   <h3 className="font-semibold">Pickup and handling</h3>
@@ -958,9 +988,9 @@ function StatusPill({ status }: { status: string }) {
 
 function InfoCard({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-slate-100 p-2 dark:border-slate-800">
-      <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">{icon}{label}</p>
-      <p className="mt-1 break-words text-xs font-semibold">{value}</p>
+    <div className="min-w-0 rounded-lg border border-slate-100 px-2 py-1.5 dark:border-slate-800">
+      <p className="flex items-center gap-1 text-[10px] font-medium text-slate-500 [&_svg]:h-3 [&_svg]:w-3">{icon}{label}</p>
+      <p className="mt-0.5 break-words text-[11px] font-semibold leading-tight">{value}</p>
     </div>
   );
 }
