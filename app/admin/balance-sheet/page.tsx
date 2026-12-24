@@ -13,6 +13,7 @@ type BalanceSheetReport = {
   as_of_date: string;
   notes: string;
   assets_total: string;
+  inventory_assets_total: string;
   liabilities_total: string;
   equity_total: string;
   liabilities_and_equity: string;
@@ -60,7 +61,7 @@ function isReport(value: unknown): value is BalanceSheetReport {
     && typeof value.id === 'number'
     && typeof value.as_of_date === 'string'
     && typeof value.notes === 'string'
-    && ['assets_total', 'liabilities_total', 'equity_total', 'liabilities_and_equity']
+    && ['assets_total', 'inventory_assets_total', 'liabilities_total', 'equity_total', 'liabilities_and_equity']
       .every((field) => typeof value[field] === 'string' || typeof value[field] === 'number')
     && typeof value.is_balanced === 'boolean';
 }
@@ -110,7 +111,8 @@ function BalanceSheetContent() {
     const total = (side: AccountSide) => items
       .filter((item) => item.side === side)
       .reduce((sum, item) => sum + Math.round(Number(item.amount) * 100), 0) / 100;
-    const assets = total('asset');
+    const inventoryAssets = activeReport ? Number(activeReport.inventory_assets_total) : 0;
+    const assets = total('asset') + (Number.isFinite(inventoryAssets) ? inventoryAssets : 0);
     const liabilities = total('liability');
     const equity = total('equity');
     return {
@@ -120,7 +122,7 @@ function BalanceSheetContent() {
       liabilitiesAndEquity: liabilities + equity,
       difference: assets - liabilities - equity,
     };
-  }, [items]);
+  }, [activeReport, items]);
 
   const loadReports = useCallback(async (preferredId?: number) => {
     setLoading(true);
@@ -276,6 +278,7 @@ function BalanceSheetContent() {
     const rows = [
       ['Balance sheet as of', activeReport.as_of_date],
       ['Side', 'Group', 'Item', 'Amount (KES)', 'Notes'],
+      ['Assets', 'Tracked company assets', 'Company inventory', activeReport.inventory_assets_total, 'Current value from company inventory'],
       ...items.map((item) => [
         SIDE_LABELS[item.side],
         item.group,
@@ -311,6 +314,7 @@ function BalanceSheetContent() {
 
   function renderSide(side: AccountSide) {
     const groups = groupedItems(side);
+    const inventoryAssets = Number(activeReport?.inventory_assets_total ?? 0);
     const sideTotal = side === 'asset' ? totals.assets : side === 'liability' ? totals.liabilities : totals.equity;
     return (
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -341,6 +345,18 @@ function BalanceSheetContent() {
               </p>
             </div>
           ))}
+          {side === 'asset' && (
+            <div className="p-4">
+              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Tracked company assets</h3>
+              <div className="flex items-start gap-2 text-sm">
+                <Link href="/admin/inventory" className="min-w-0 flex-1 font-medium text-red-600 hover:underline dark:text-red-400">
+                  Company inventory
+                  <span className="mt-0.5 block text-xs text-slate-500">Current value of tracked machines and other assets</span>
+                </Link>
+                <span className="whitespace-nowrap font-medium">{money(inventoryAssets)}</span>
+              </div>
+            </div>
+          )}
         </div>
         <div className="flex justify-between border-t border-slate-200 px-5 py-4 font-bold dark:border-slate-700">
           <span>Total {SIDE_LABELS[side].toLowerCase()}</span>
@@ -376,7 +392,7 @@ function BalanceSheetContent() {
           <p className="text-sm font-semibold uppercase tracking-wider text-red-600 dark:text-red-400">WildWash accounting</p>
           <h1 className="mt-1 text-3xl font-extrabold">Balance sheet</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-600 dark:text-slate-300">
-            Record company assets, liabilities, and owner equity as of a date. Organize accounts into any groups you need and compare the two sides of the accounting equation.
+            Record company assets, liabilities, and owner equity as of a date. Tracked company inventory is included automatically in the assets total.
           </p>
         </header>
 

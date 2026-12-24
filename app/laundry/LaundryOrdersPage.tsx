@@ -49,6 +49,7 @@ type LaundryOrder = {
   user?: { first_name?: string; last_name?: string; username?: string; phone?: string } | null;
   service_name?: string | null;
   service_location?: { id?: number; name?: string } | null;
+  laundry_location_address?: string | null;
   pickup_address: string;
   dropoff_address: string;
   items: number;
@@ -461,6 +462,14 @@ export default function LaundryOrdersPage({
   const paidAmount = selected?.payment_summary?.paid_amount ?? 0;
   const balance = selected?.payment_summary?.remaining_amount;
   const customerPhone = selected ? phoneNumber(selected) : "";
+  const shopAddress = selected?.laundry_location_address
+    || selected?.service_location?.name
+    || "Laundry location not set";
+  const riderRoute = selected
+    ? riderSmsTask === "pickup"
+      ? { origin: selected.pickup_address, destination: shopAddress }
+      : { origin: shopAddress, destination: selected.dropoff_address }
+    : null;
 
   const content = (
       <main className="min-h-screen bg-[#f7f8f6] px-3 py-4 pb-24 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-6 md:pb-8 lg:px-8">
@@ -761,7 +770,7 @@ export default function LaundryOrdersPage({
 
                   <section className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <h3 className="text-sm font-semibold">Rider assignment SMS</h3>
-                    <p className="mt-1 text-xs text-slate-500">Choose a rider and whether they should go to the pickup or delivery location.</p>
+                    <p className="mt-1 text-xs text-slate-500">Pickup runs from the customer to the laundry; delivery runs from the laundry back to the customer.</p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       <Field label="Rider">
                         <select
@@ -788,7 +797,7 @@ export default function LaundryOrdersPage({
                     )}
                     {selectedRiderId && (
                       <p className="mt-2 text-xs text-slate-500">
-                        {riderSmsTask === "pickup" ? "Pickup" : "Delivery"} address: {riderSmsTask === "pickup" ? selected.pickup_address : selected.dropoff_address}
+                        Route: {riderRoute?.origin || "Not provided"} → {riderRoute?.destination || "Not provided"}
                       </p>
                     )}
                     <button
