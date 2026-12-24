@@ -7,7 +7,7 @@ import RouteGuard from "@/components/RouteGuard";
 import Modal from "@/components/ui/Modal";
 import { useRiderOrderUpdates } from "@/lib/hooks/useRiderOrderUpdates";
 import OrderUpdatesService from "@/lib/services/orderUpdatesService";
-import { FiArrowRight, FiCheck, FiX, FiBox, FiClock, FiTruck } from "react-icons/fi";
+import { FiArrowRight, FiCheck, FiX, FiBox, FiTruck } from "react-icons/fi";
 import { AiOutlineLoading3Quarters } from "react-icons/ai";
 import { client } from "@/lib/api/client";
 
@@ -42,6 +42,7 @@ type Order = {
   service_location?: { id: number; name: string } | null;
   quantity?: number | null;
   description?: string | null;
+  rider?: { id: number };
   pickup_rider?: { id: number; username: string; first_name: string; last_name: string };
   delivery_rider?: { id: number; username: string; first_name: string; last_name: string };
 };
@@ -78,7 +79,7 @@ type RiderWallet = {
 
 /* --- Component --- */
 export default function RiderMapPage(): React.ReactElement {
-  const [currentTab, setCurrentTab] = useState<'my_pickups' | 'in_progress' | 'ready_delivery' | 'completed'>('my_pickups');
+  const [currentTab, setCurrentTab] = useState<'my_orders' | 'completed'>('my_orders');
   const [dashboardTab, setDashboardTab] = useState<'orders' | 'payments' | 'profile'>('orders');
   const [wallet, setWallet] = useState<RiderWallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(false);
@@ -266,7 +267,7 @@ export default function RiderMapPage(): React.ReactElement {
       const updatedOrder = await res.json();
       OrderUpdatesService.getInstance().applyOrderUpdate(updatedOrder);
       handleCloseDetailsForm();
-      setCurrentTab('in_progress');
+      setCurrentTab('my_orders');
     } catch (err: any) {
       console.error('Failed to save order details:', err);
       showModal('Error', err.message || 'Failed to save order details. Please try again.', 'error');
@@ -320,7 +321,7 @@ export default function RiderMapPage(): React.ReactElement {
 
       const updatedOrder = await res.json();
       OrderUpdatesService.getInstance().applyOrderUpdate(updatedOrder);
-      setCurrentTab('in_progress'); // Switch to in_progress page after completion
+      setCurrentTab('my_orders');
     } catch (err: any) {
       console.error('Failed to complete pickup:', err);
       showModal('Error', err.message || 'Failed to complete pickup. Please try again.', 'error');
@@ -381,53 +382,25 @@ export default function RiderMapPage(): React.ReactElement {
   // Display orders received from the initial load and SSE refreshes.
   const displayOrders = orders;
 
+  const myOrders = useMemo(() => {
+    const normalizedUserId = currentUserId ? Number(currentUserId) : null;
+    if (!normalizedUserId) return [];
+
+    return orders.filter((order) => {
+      const isAssignedToRider = order.pickup_rider?.id === normalizedUserId
+        || order.delivery_rider?.id === normalizedUserId
+        || (!order.pickup_rider && order.rider?.id === normalizedUserId);
+      return isAssignedToRider && !['delivered', 'cancelled'].includes(order.status);
+    });
+  }, [orders, currentUserId]);
+
   // Filter orders by selected tab
   const filteredOrders = useMemo(() => {
     if (!orders) return [];
     
-    let filtered: any[] = [];
-    
-    // Normalize currentUserId for comparison (handle both string and number)
-    const normalizedUserId = currentUserId ? Number(currentUserId) : null;
-    
-    switch (currentTab) {
-      case 'my_pickups':
-        // Pickup rider: orders assigned to them for pickup
-        // Include orders with assigned_pickup or picked status, OR where user is pickup_rider
-        filtered = orders.filter((o) => {
-          const isCorrectStatus = ['assigned_pickup', 'picked', 'requested', 'in_progress', 'washed', 'folded'].includes(o.status);
-          const isPickupRider = normalizedUserId && o.pickup_rider?.id === normalizedUserId;
-          const isRiderField = normalizedUserId && o.rider?.id === normalizedUserId && !o.pickup_rider; // Fallback for old rider field
-          return (isCorrectStatus && (isPickupRider || isRiderField)) || isPickupRider;
-        });
-        break;
-      
-      case 'in_progress':
-        // Orders being processed at facility (washer/folder work)
-        // or picked but not yet ready
-        filtered = orders.filter((o) => 
-          ['picked', 'in_progress', 'washed', 'folded'].includes(o.status)
-        );
-        break;
-      
-      case 'ready_delivery':
-        // Delivery rider: orders ready and assigned to them for delivery
-        // Include orders with ready or assigned_delivery status, OR where user is delivery_rider
-        filtered = orders.filter((o) => {
-          const isCorrectStatus = ['ready', 'assigned_delivery'].includes(o.status);
-          const isDeliveryRider = normalizedUserId && o.delivery_rider?.id === normalizedUserId;
-          return isCorrectStatus && isDeliveryRider || isDeliveryRider;
-        });
-        break;
-      
-      case 'completed':
-        // Delivered orders
-        filtered = orders.filter((o) => o.status === 'delivered');
-        break;
-      
-      default:
-        return [];
-    }
+    const filtered = currentTab === 'my_orders'
+      ? myOrders
+      : orders.filter((order) => order.status === 'delivered');
     
     // Sort by creation date (latest first)
     return [...filtered].sort((a, b) => {
@@ -435,7 +408,7 @@ export default function RiderMapPage(): React.ReactElement {
       const dateB = new Date(b.created_at || 0).getTime();
       return dateB - dateA; // Descending order (latest first)
     });
-  }, [orders, currentTab, currentUserId]);
+  }, [orders, currentTab, myOrders]);
 
 
 
@@ -549,31 +522,12 @@ export default function RiderMapPage(): React.ReactElement {
               </div>
               <div className="flex flex-wrap justify-center gap-2 mb-6">
                 {([
-                  { id: 'my_pickups', label: 'My Pickups', icon: FiBox },
-                  { id: 'in_progress', label: 'In Progress', icon: FiClock },
-                  { id: 'ready_delivery', label: 'Ready for Delivery', icon: FiTruck },
+                  { id: 'my_orders', label: 'My Orders', icon: FiBox },
                   { id: 'completed', label: 'Completed', icon: FiCheck },
                 ] as const).map(({ id, label, icon: Icon }) => {
-                    const normalizedUserId = currentUserId ? Number(currentUserId) : null;
-                    let count = 0;
-                    if (id === 'my_pickups') {
-                      count = displayOrders.filter(o => {
-                        const isCorrectStatus = ['assigned_pickup', 'picked', 'requested', 'in_progress', 'washed', 'folded'].includes(o.status);
-                        const isPickupRider = normalizedUserId && o.pickup_rider?.id === normalizedUserId;
-                        const isRiderField = normalizedUserId && o.rider?.id === normalizedUserId && !o.pickup_rider;
-                        return (isCorrectStatus && (isPickupRider || isRiderField)) || isPickupRider;
-                      }).length;
-                    } else if (id === 'in_progress') {
-                      count = displayOrders.filter(o => ['picked', 'in_progress', 'washed', 'folded'].includes(o.status)).length;
-                    } else if (id === 'ready_delivery') {
-                      count = displayOrders.filter(o => {
-                        const isCorrectStatus = ['ready', 'assigned_delivery'].includes(o.status);
-                        const isDeliveryRider = normalizedUserId && o.delivery_rider?.id === normalizedUserId;
-                        return isCorrectStatus && isDeliveryRider || isDeliveryRider;
-                      }).length;
-                    } else if (id === 'completed') {
-                      count = displayOrders.filter(o => o.status === 'delivered').length;
-                    }
+                    const count = id === 'my_orders'
+                      ? myOrders.length
+                      : displayOrders.filter((order) => order.status === 'delivered').length;
                     
                     return (
                       <button
