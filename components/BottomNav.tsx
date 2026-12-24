@@ -6,7 +6,7 @@ import { useSelector } from 'react-redux';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import type { RootState } from '@/redux/store';
 import { getStaffTypeForRoles } from '@/lib/staffRoutes';
-import { hasUserRole } from '@/lib/userRoles';
+import { hasUserRole, isLaundryPartnerRole } from '@/lib/userRoles';
 import { FiHome, FiShoppingCart, FiFileText, FiUser, FiLogIn, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaTruck, FaCloud, FaPlus, FaSmile } from 'react-icons/fa';
 
@@ -16,27 +16,47 @@ export default function BottomNav() {
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const userRoles = useSelector((state: RootState) => state.auth.user?.roles);
   const isSuperuser = useSelector((state: RootState) => state.auth.user?.is_superuser);
+  const isStaffAccount = useSelector((state: RootState) => state.auth.user?.is_staff);
   const staffType = useSelector((state: RootState) => state.auth.user?.staff_type);
   const totalCartItems = useSelector(selectCartTotalItems);
   const staffDashboardType = getStaffTypeForRoles([userRole, ...(userRoles || [])], staffType);
   const isAdmin = hasUserRole(userRole, userRoles, 'admin') || isSuperuser === true;
   const isRider = hasUserRole(userRole, userRoles, 'rider');
+  const isLaundryStaff = isAuthenticated && (
+    isAdmin
+    || isRider
+    || ['staff', 'washer', 'folder', 'fumigator'].some((role) => hasUserRole(userRole, userRoles, role))
+    || Boolean(staffDashboardType)
+    || isStaffAccount === true
+    || isLaundryPartnerRole(userRole, userRoles, staffType)
+  );
+  const laundryPath = isAdmin
+    ? '/laundry'
+    : isRider
+      ? '/laundry/rider'
+      : isLaundryPartnerRole(userRole, userRoles, staffType)
+        ? '/laundry/partner'
+        : '/laundry';
 
   const isActive = (href: string) => pathname === href;
+  const isLaundryActive = pathname === '/laundry' || pathname.startsWith('/laundry/');
 
   // Determine if we should show customer navigation
-  const showCustomerNav = isAuthenticated && !isAdmin && !staffDashboardType && !isRider;
+  const showCustomerNav = isAuthenticated && !isLaundryStaff;
   
   // Determine navigation items based on role
   const getNavItems = () => {
     if (isAdmin) {
-      return ['home', 'admin', 'schedule', ...(isRider ? ['rider'] : []), 'profile'];
+      return ['home', 'admin', 'laundry', 'schedule', ...(isRider ? ['rider'] : []), 'profile'];
     }
     if (isRider) {
-      return ['home', 'rider', 'profile'];
+      return ['home', 'rider', 'laundry', 'profile'];
     }
     if (staffDashboardType) {
-      return ['home', staffDashboardType, 'profile'];
+      return ['home', staffDashboardType, 'laundry', 'profile'];
+    }
+    if (isLaundryStaff) {
+      return ['home', 'laundry', 'profile'];
     }
     if (showCustomerNav) {
       return ['home', 'cart', 'orders', 'profile'];
@@ -113,6 +133,20 @@ export default function BottomNav() {
             title="Rider Orders">
             <FaTruck className="w-6 h-6" />
             <span className="text-xs font-medium">Rides</span>
+          </Link>
+        )}
+
+        {navItems.includes('laundry') && (
+          <Link
+            href={laundryPath}
+            className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${
+              isLaundryActive
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+            title="Laundry orders">
+            <FiFileText className="w-6 h-6" />
+            <span className="text-xs font-medium">Laundry</span>
           </Link>
         )}
 

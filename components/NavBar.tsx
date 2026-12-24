@@ -10,7 +10,7 @@ import type { RootState } from '@/redux/store';
 import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import { useRiderOrderNotifications } from '@/lib/hooks/useRiderOrderNotifications';
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
-import { hasUserRole } from '@/lib/userRoles';
+import { hasUserRole, isLaundryPartnerRole } from '@/lib/userRoles';
 import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaCloud, FaFolder, FaPlus, FaSmile, FaTruck, FaMoneyBillWave } from 'react-icons/fa';
 import { Handshake } from 'lucide-react';
@@ -41,6 +41,19 @@ export default function NavBar() {
     isStaffAccount === true
     || ['staff', 'washer', 'folder', 'fumigator', 'rider'].some((role) => hasUserRole(userRole, userRoles, role))
   );
+  const isLaundryStaff = isAuthenticated && (
+    isAdmin
+    || isRider
+    || isScheduleStaff
+    || isLaundryPartnerRole(userRole, userRoles, staffType)
+  );
+  const laundryPath = isAdmin
+    ? '/laundry'
+    : isRider
+      ? '/laundry/rider'
+      : isLaundryPartnerRole(userRole, userRoles, staffType)
+        ? '/laundry/partner'
+        : '/laundry';
   const staffDashboardPath = getStaffDashboardPath(userRole, staffType, userRoles);
   const isWasher = staffDashboardPath === '/staff/washer';
   const isFolder = staffDashboardPath === '/staff/folder';
@@ -214,6 +227,14 @@ export default function NavBar() {
                 <FiCalendar className="w-6 h-6" />
               </Link>
             )}
+            {isLaundryStaff && (
+              <Link
+                href={laundryPath}
+                className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                title="Laundry orders">
+                <FiFileText className="w-6 h-6" />
+              </Link>
+            )}
 
             {/* Rider Orders Notification Dot */}
             {isRider && isAuthenticated && (
@@ -250,6 +271,15 @@ export default function NavBar() {
                         onClick={() => setProfileOpen(false)}>
                         Your Profile
                       </Link>
+                      {isLaundryStaff && (
+                        <Link
+                          href={laundryPath}
+                          className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+                          onClick={() => setProfileOpen(false)}>
+                          <FiFileText className="h-4 w-4" />
+                          Laundry orders
+                        </Link>
+                      )}
                       {schedulePath && (
                         <Link
                           href={schedulePath}
