@@ -13,7 +13,7 @@ import { getStaffDashboardPath } from '@/lib/staffRoutes';
 import { hasUserRole, isLaundryPartnerRole } from '@/lib/userRoles';
 import { FiShoppingCart, FiFileText, FiUser, FiGrid, FiLogOut, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaCloud, FaFolder, FaPlus, FaSmile, FaTruck, FaMoneyBillWave } from 'react-icons/fa';
-import { Handshake } from 'lucide-react';
+import { Handshake, WashingMachine } from 'lucide-react';
 
 export default function NavBar() {
   const router = useRouter();
@@ -232,7 +232,7 @@ export default function NavBar() {
                 href={laundryPath}
                 className="p-2 rounded hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                 title="Laundry orders">
-                <FiFileText className="w-6 h-6" />
+                <WashingMachine className="w-6 h-6" />
               </Link>
             )}
 
@@ -276,7 +276,7 @@ export default function NavBar() {
                           href={laundryPath}
                           className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
                           onClick={() => setProfileOpen(false)}>
-                          <FiFileText className="h-4 w-4" />
+                          <WashingMachine className="h-4 w-4" />
                           Laundry orders
                         </Link>
                       )}

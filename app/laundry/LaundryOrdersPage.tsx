@@ -504,13 +504,6 @@ export default function LaundryOrdersPage({
                   <Plus size={15} /> New
                 </button>
               )}
-              {isPartnerView && (
-                <>
-                  <InfoCard icon={<MapPin size={17} />} label="Laundry location" value={selected.service_location?.name || "Unassigned"} />
-                  <InfoCard icon={<Truck size={17} />} label="Pickup rider" value={assignedRiderName(selected.pickup_rider)} />
-                  <InfoCard icon={<Truck size={17} />} label="Delivery rider" value={assignedRiderName(selected.delivery_rider)} />
-                </>
-              )}
             </div>
           </div>
 
@@ -688,6 +681,13 @@ export default function LaundryOrdersPage({
                     <InfoCard icon={<Truck size={17} />} label="Delivery rider" value={assignedRiderName(selected.delivery_rider)} />
                     <InfoCard icon={<CreditCard size={17} />} label="Paid so far" value={money(paidAmount)} />
                     <InfoCard icon={<Wallet size={17} />} label="Balance" value={balance === undefined ? "—" : money(balance)} />
+                  </>
+                )}
+                {isPartnerView && (
+                  <>
+                    <InfoCard icon={<MapPin size={17} />} label="Laundry location" value={selected.service_location?.name || "Unassigned"} />
+                    <InfoCard icon={<Truck size={17} />} label="Pickup rider" value={assignedRiderName(selected.pickup_rider)} />
+                    <InfoCard icon={<Truck size={17} />} label="Delivery rider" value={assignedRiderName(selected.delivery_rider)} />
                   </>
                 )}
               </div>

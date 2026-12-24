@@ -7,6 +7,7 @@ import { selectCartTotalItems } from '@/redux/features/cartSlice';
 import type { RootState } from '@/redux/store';
 import { getStaffTypeForRoles } from '@/lib/staffRoutes';
 import { hasUserRole, isLaundryPartnerRole } from '@/lib/userRoles';
+import { WashingMachine } from 'lucide-react';
 import { FiHome, FiShoppingCart, FiFileText, FiUser, FiLogIn, FiCalendar } from 'react-icons/fi';
 import { FaShieldAlt, FaTruck, FaCloud, FaPlus, FaSmile } from 'react-icons/fa';
 
@@ -145,7 +146,7 @@ export default function BottomNav() {
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
             title="Laundry orders">
-            <FiFileText className="w-6 h-6" />
+            <WashingMachine className="w-6 h-6" />
             <span className="text-xs font-medium">Laundry</span>
           </Link>
         )}
