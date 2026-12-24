@@ -99,7 +99,7 @@ export default function OrderDetailsPage() {
           if (authState) {
             try {
               const parsed = JSON.parse(authState);
-              token = parsed.token;
+              token = parsed?.token ?? parsed?.access ?? parsed?.key ?? null;
             } catch (e) {
               console.error('Error parsing auth state:', e);
             }
@@ -149,6 +149,11 @@ export default function OrderDetailsPage() {
         
         // Get estimated price (always from package/calculation, not overridden by actual)
         const estimatedPrice = found.price_display ?? (found.total_price ? `KSh ${Number(found.total_price).toLocaleString()}` : (found.price ? `KSh ${Number(found.price).toLocaleString()}` : ""));
+        const serviceLocation = typeof found.service_location === "string"
+          ? found.service_location
+          : typeof found.service_location?.name === "string"
+            ? found.service_location.name
+            : undefined;
         
         const mapped: Order = {
           id: found.id,
@@ -161,7 +166,7 @@ export default function OrderDetailsPage() {
             : found.user?.username ?? undefined),
           userEmail: found.user?.email ?? undefined,
           userPhone: found.customer_phone ?? found.user?.phone ?? found.user?.phone_number ?? pickupPhone ?? undefined,
-          serviceLocation: found.service_location ?? undefined,
+          serviceLocation,
           address: found.address ?? [...new Set([cleanPickup, cleanDropoff].filter(Boolean))].join(' / '),
           serviceName: found.service_name ?? (found.service && typeof found.service === "object" ? found.service.name : undefined),
           pickupAddress: cleanPickup ?? undefined,
