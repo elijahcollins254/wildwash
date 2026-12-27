@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useDispatch, useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
+import { signOut } from "next-auth/react";
 import { FiAlertTriangle } from "react-icons/fi";
 import { logout, setAuth } from "@/redux/features/authSlice";
 import RouteGuard from "@/components/RouteGuard";
@@ -94,6 +95,8 @@ export default function ProfilePage() {
   const [offersSubscribed, setOffersSubscribed] = useState(false);
   const [loadingOffersSubscription, setLoadingOffersSubscription] = useState(false);
   const [offersSubscriptionError, setOffersSubscriptionError] = useState<string | null>(null);
+  const [revokingSessions, setRevokingSessions] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   
   const isAuthenticated = useSelector((state: RootState) => state.auth.isAuthenticated);
   const user = useSelector((state: RootState) => state.auth.user);
@@ -276,6 +279,29 @@ export default function ProfilePage() {
     localStorage.removeItem('access_token');
     dispatch(logout());
     router.push('/');
+  };
+
+  const handleLogoutAllDevices = async () => {
+    if (!window.confirm('This will sign you out on this device and all other devices. Continue?')) return;
+
+    setRevokingSessions(true);
+    setSessionError(null);
+    try {
+      await client.post('/users/logout-all/');
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('token');
+      dispatch(logout());
+      try {
+        await signOut({ redirect: false });
+      } catch (signOutError) {
+        console.error('Unable to clear this browser session after revoking all devices.', signOutError);
+      }
+      router.replace('/login');
+    } catch (err) {
+      setSessionError(err instanceof Error ? err.message : 'Unable to log out of all devices.');
+    } finally {
+      setRevokingSessions(false);
+    }
   };
 
   if (loading) {
@@ -638,8 +664,22 @@ export default function ProfilePage() {
             <BNPLManager />
           </div>
 
+          {sessionError && (
+            <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
+              {sessionError}
+            </p>
+          )}
+          <div className="mt-8 space-y-3">
+            <button
+              onClick={handleLogoutAllDevices}
+              disabled={revokingSessions}
+              className="w-full px-4 py-3 rounded-lg border border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950 font-medium transition-colors disabled:opacity-50">
+              {revokingSessions ? 'Logging out of all devices…' : 'Log out of all devices'}
+            </button>
+          </div>
+
           {/* Logout Button - Mobile Only */}
-          <div className="mt-8 md:hidden">
+          <div className="mt-3 md:hidden">
             <button
               onClick={handleLogout}
               className="w-full px-4 py-3 rounded-lg bg-red-600 text-white hover:bg-red-700 font-medium transition-colors">

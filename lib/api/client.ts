@@ -1,4 +1,5 @@
 import { AUTH_STORAGE_KEY } from '../auth';
+import { signOut } from 'next-auth/react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -40,6 +41,18 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
+    if (response.status === 401 && token && typeof window !== 'undefined') {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('token');
+      try {
+        await signOut({ redirect: false });
+      } catch (signOutError) {
+        console.error('Unable to clear the expired NextAuth session.', signOutError);
+      } finally {
+        window.location.assign('/login');
+      }
+    }
     const fieldErrors = error && typeof error === 'object'
       ? Object.values(error).flatMap((messages) => Array.isArray(messages) ? messages : [messages])
       : [];
