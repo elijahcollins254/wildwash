@@ -2,7 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, LoaderCircle, MapPin } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, LoaderCircle, MapPin, Plus, X } from 'lucide-react';
+import { useGetServicesQuery } from '@/redux/services/apiSlice';
 
 const PickupMap = dynamic(() => import('@/components/PickupMap'), { ssr: false });
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
@@ -53,7 +54,7 @@ function getApiError(value: unknown): string {
 }
 
 export default function ScheduleBookingPage() {
-  const [title, setTitle] = useState('');
+  const [serviceSelections, setServiceSelections] = useState<(number | '')[]>(['']);
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
   const [source, setSource] = useState<OrderSource | ''>('');
@@ -68,16 +69,27 @@ export default function ScheduleBookingPage() {
   const [submitted, setSubmitted] = useState(false);
   const [smsSent, setSmsSent] = useState(false);
   const [error, setError] = useState('');
+  const { data: services = [], isLoading: loadingServices, isError: servicesError } = useGetServicesQuery();
+  const selectedServiceIds = serviceSelections.filter((id): id is number => id !== '');
+  const selectedServices = selectedServiceIds.flatMap((id) => {
+    const service = services.find((item) => item.id === id);
+    return service ? [service] : [];
+  });
+  const title = selectedServices.map((service) => service.name).join(', ').slice(0, 100);
   const today = getNairobiDateKey();
 
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (step < 3) {
+      if (step === 1 && selectedServiceIds.length === 0) {
+        setError('Choose at least one service to continue.');
+        return;
+      }
       setStep((current) => (current + 1) as 2 | 3);
       setError('');
       return;
     }
-    if (!hasPin || saving) return;
+    if (!hasPin || saving || selectedServiceIds.length === 0) return;
 
     setSaving(true);
     setError('');
@@ -88,7 +100,8 @@ export default function ScheduleBookingPage() {
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: title.trim(),
+          title,
+          services: selectedServiceIds,
           customer: customer.trim(),
           phone: phone.trim(),
           source,
@@ -114,7 +127,7 @@ export default function ScheduleBookingPage() {
   }
 
   function resetForm() {
-    setTitle('');
+    setServiceSelections(['']);
     setCustomer('');
     setPhone('');
     setSource('');
@@ -207,17 +220,83 @@ export default function ScheduleBookingPage() {
             {step === 1 && (
               <section className="space-y-4" aria-labelledby="booking-step-title">
                 <h2 id="booking-step-title" className="text-lg font-semibold">Service and contact</h2>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium">What service do you need?</span>
-                <input
-                  required
-                  maxLength={100}
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="For example, laundry pickup"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-900 dark:focus:ring-red-950"
-                />
-              </label>
+              <fieldset className="space-y-3">
+                <legend className="mb-1.5 block text-sm font-medium">Choose your service(s)</legend>
+                {serviceSelections.map((selectedId, index) => {
+                  const selectedElsewhere = new Set(
+                    serviceSelections.filter((id, otherIndex) => otherIndex !== index && id !== ''),
+                  );
+                  return (
+                    <div key={index} className="flex items-end gap-2">
+                      <label className="block min-w-0 flex-1">
+                        <span className="mb-1.5 block text-sm text-slate-600 dark:text-slate-300">
+                          Service {index + 1}
+                        </span>
+                        <select
+                          required
+                          value={selectedId}
+                          disabled={loadingServices || servicesError}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setServiceSelections((current) => current.map((id, row) => (
+                              row === index ? (value ? Number(value) : '') : id
+                            )));
+                            setError('');
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800"
+                        >
+                          <option value="">
+                            {loadingServices ? 'Loading services…' : 'Select a service'}
+                          </option>
+                          {services
+                            .filter((service) => !selectedElsewhere.has(service.id) || service.id === selectedId)
+                            .map((service) => (
+                              <option key={service.id} value={service.id}>
+                                {service.name} — KSh {service.price}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      {serviceSelections.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove service ${index + 1}`}
+                          onClick={() => setServiceSelections((current) => current.filter((_, row) => row !== index))}
+                          className="mb-0.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          <X aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={
+                    loadingServices
+                    || servicesError
+                    || serviceSelections[serviceSelections.length - 1] === ''
+                    || serviceSelections.length >= services.length
+                  }
+                  onClick={() => setServiceSelections((current) => [...current, ''])}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  Add another service
+                </button>
+                {servicesError ? (
+                  <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                    We couldn’t load the service list. Please refresh and try again.
+                  </p>
+                ) : !loadingServices && services.length === 0 ? (
+                  <p className="text-sm text-slate-500">No services are available right now.</p>
+                ) : null}
+                {selectedServices.length > 0 && (
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Estimated total: KSh {selectedServices.reduce((total, service) => total + service.price, 0).toFixed(2)}
+                  </p>
+                )}
+              </fieldset>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium">Your name</span>
