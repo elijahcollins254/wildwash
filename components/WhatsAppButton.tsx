@@ -43,7 +43,7 @@ export default function WhatsAppButton() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  if (hidden || pathname === "/chat") return null;
+  if (hidden || pathname !== "/") return null;
 
   return (
     <div

@@ -245,6 +245,7 @@ function RiderScheduleContent() {
   const riderMarkerRef = useRef<GoogleMarker | null>(null);
   const routeRef = useRef<GoogleRoute | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const autoStartOnMapEntryRef = useRef(false);
   const previousPositionRef = useRef<Point | null>(null);
   const headingRef = useRef<number | null>(null);
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
@@ -617,6 +618,33 @@ function RiderScheduleContent() {
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 3000 },
     );
   }, [getDirections, getRiderLocation, stopNavigation]);
+
+  useEffect(() => {
+    if (activeTab !== 'map') {
+      autoStartOnMapEntryRef.current = false;
+      return;
+    }
+    autoStartOnMapEntryRef.current = true;
+  }, [activeTab]);
+
+  const selectedOrderIsRoutable = selectedOrder !== null
+    && routableOrders.some((order) => order.id === selectedOrder.id);
+
+  useEffect(() => {
+    if (
+      !autoStartOnMapEntryRef.current
+      || activeTab !== 'map'
+      || loadingOrders
+      || !mapReady
+      || !mapRef.current
+      || !routeApiRef.current
+      || !selectedOrderIsRoutable
+      || !destination
+    ) return;
+
+    autoStartOnMapEntryRef.current = false;
+    void startNavigation();
+  }, [activeTab, destination, loadingOrders, mapReady, selectedOrderIsRoutable, startNavigation]);
 
   const selectOrder = (orderId: number | null) => {
     stopNavigation();

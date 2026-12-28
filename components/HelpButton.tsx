@@ -19,7 +19,7 @@ export default function HelpButton() {
   const isScrolling = useScrollIdle();
 
   useEffect(() => {
-    if (pathname === "/chat" || isLoading || !isAuthenticated) {
+    if (pathname !== "/" || isLoading || !isAuthenticated) {
       setUnreadCount(0);
       return;
     }
@@ -69,7 +69,7 @@ export default function HelpButton() {
     };
   }, [isAuthenticated, isLoading, pathname]);
 
-  if (pathname === "/chat") return null;
+  if (pathname !== "/") return null;
 
   return (
     <Link
