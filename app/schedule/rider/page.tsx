@@ -14,6 +14,7 @@ import {
   Navigation,
   Phone,
   Route as RouteIcon,
+  Crosshair,
 } from 'lucide-react';
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -40,8 +41,9 @@ type GoogleLatLng = {
   lng: (() => number) | number;
 };
 type GoogleBounds = { extend: (point: Point) => void };
+type GoogleMapPadding = number | { top: number; right: number; bottom: number; left: number };
 type GoogleMap = {
-  fitBounds: (bounds: GoogleBounds, padding?: number) => void;
+  fitBounds: (bounds: GoogleBounds, padding?: GoogleMapPadding) => void;
   panTo: (point: Point) => void;
   setHeading: (heading: number) => void;
   setTilt: (tilt: number) => void;
@@ -100,6 +102,8 @@ type GoogleMapsApi = {
     mapTypeControl: boolean;
     streetViewControl: boolean;
     fullscreenControl: boolean;
+    zoomControl: boolean;
+    gestureHandling: 'greedy';
     mapId?: string;
   }) => GoogleMap;
   Polyline: new (options: {
@@ -310,7 +314,9 @@ function RiderScheduleContent() {
         zoom: riderPosition ? 13 : 7,
         mapTypeControl: false,
         streetViewControl: false,
-        fullscreenControl: true,
+        fullscreenControl: false,
+        zoomControl: true,
+        gestureHandling: 'greedy',
         ...(MAP_ID ? { mapId: MAP_ID } : {}),
       });
       mapsApiRef.current = mapsApi;
@@ -385,11 +391,20 @@ function RiderScheduleContent() {
     return true;
   }), [orderFilter, orders, todayKey]);
   const routableOrders = orders.filter((order) => order.date === todayKey && !order.completed);
-  const destination: Point | string | null = selectedOrder
+  const destination: Point | string | null = useMemo(() => selectedOrder
     ? selectedOrder.location_latitude !== null && selectedOrder.location_longitude !== null
       ? { lat: selectedOrder.location_latitude, lng: selectedOrder.location_longitude }
       : selectedOrder.location.trim() || null
-    : null;
+    : null, [selectedOrder]);
+
+  useEffect(() => {
+    if (!mapReady || activeTab !== 'map' || navigationActive) return;
+    const focusPoint = riderPosition ?? (typeof destination === 'string' ? null : destination);
+    if (!focusPoint) return;
+    mapRef.current?.panTo(focusPoint);
+    mapRef.current?.setZoom(14);
+  }, [activeTab, destination, mapReady, navigationActive, riderPosition]);
+
   const getRiderLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setMapError('This device does not support location access.');
@@ -457,9 +472,9 @@ function RiderScheduleContent() {
       polylineRef.current = new mapsApi.Polyline({
         map,
         path,
-        strokeColor: '#dc2626',
-        strokeOpacity: 0.9,
-        strokeWeight: 5,
+        strokeColor: '#1a73e8',
+        strokeOpacity: 0.95,
+        strokeWeight: 6,
       });
       const bounds = new mapsApi.LatLngBounds();
       path.forEach((point) => bounds.extend(point));
@@ -484,7 +499,10 @@ function RiderScheduleContent() {
         bounds.extend(endPoint);
       }
       bounds.extend(origin);
-      map.fitBounds(bounds, 48);
+      const isMobileMap = window.matchMedia('(max-width: 1023px)').matches;
+      map.fitBounds(bounds, isMobileMap
+        ? { top: 104, right: 24, bottom: Math.round(window.innerHeight * 0.58) + 24, left: 24 }
+        : { top: 96, right: 32, bottom: 32, left: 425 });
       routeRef.current = calculatedRoute;
       setRoute(calculatedRoute);
       setCurrentStepIndex(0);
@@ -635,7 +653,7 @@ function RiderScheduleContent() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-6xl">
-        {!navigationActive && <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        {activeTab === 'orders' && !navigationActive && <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <Link href="/rider" className="inline-flex items-center gap-1 text-sm font-medium text-red-600 hover:underline dark:text-red-400">
               <ArrowLeft className="h-4 w-4" /> Rider dashboard
@@ -649,7 +667,7 @@ function RiderScheduleContent() {
           </div>
         </header>}
 
-        {!navigationActive && <nav className="mb-5 flex border-b border-slate-200 dark:border-slate-800" aria-label="Rider schedule views" role="tablist">
+        {activeTab === 'orders' && !navigationActive && <nav className="mb-5 flex border-b border-slate-200 dark:border-slate-800" aria-label="Rider schedule views" role="tablist">
           {([
             ['orders', 'Orders'],
             ['map', 'Map & directions'],
@@ -672,7 +690,7 @@ function RiderScheduleContent() {
           ))}
         </nav>}
 
-        {!navigationActive && error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+        {activeTab === 'orders' && !navigationActive && error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
 
         {activeTab === 'orders' ? (
           <section id="rider-schedule-panel-orders" role="tabpanel" aria-labelledby="rider-schedule-tab-orders">
@@ -739,22 +757,32 @@ function RiderScheduleContent() {
             )}
           </section>
         ) : (
-          <section id="rider-schedule-panel-map" role="tabpanel" aria-labelledby="rider-schedule-tab-map">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="font-semibold">Route to an assigned order</h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Start once to get live, turn-by-turn directions here in the app.</p>
+          <section id="rider-schedule-panel-map" role="tabpanel" aria-label="Rider map and directions" className="fixed inset-0 z-[60] overflow-hidden bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+            {!navigationActive && (
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 p-3 sm:p-4" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+                <button type="button" onClick={() => setActiveTab('orders')} aria-label="Back to scheduled orders" className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg dark:bg-slate-900 dark:text-slate-100">
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+                <div className="pointer-events-auto flex min-h-12 min-w-0 flex-1 items-center rounded-full bg-white/95 px-4 shadow-lg backdrop-blur dark:bg-slate-900/95">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-red-600 dark:text-red-400">Rider directions</p>
+                    <p className="truncate text-sm font-semibold">{selectedOrder?.title ?? 'Choose an assigned order'}</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => riderPosition ? mapRef.current?.panTo(riderPosition) : void getRiderLocation()} disabled={locating} aria-label="Center map on my location" className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100">
+                  {locating ? <LoaderCircle className="h-5 w-5 animate-spin" /> : <Crosshair className="h-5 w-5" />}
+                </button>
               </div>
-              <button type="button" onClick={() => void getRiderLocation()} disabled={locating} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                {locating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
-                {locating ? 'Finding location…' : riderPosition ? 'Update my location' : 'Use my location'}
-              </button>
-            </div>
-            {(mapError || (!API_KEY && activeTab === 'map')) && <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{mapError || 'Google Maps is not configured.'}</p>}
-            <div className={navigationActive ? 'fixed inset-0 z-50 bg-slate-950' : 'grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]'}>
-              <div className={navigationActive ? 'h-full w-full' : 'overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}>
-                <div ref={mapElement} role="application" aria-label="Map showing driving directions to the selected order" className={navigationActive ? 'h-[100dvh] w-full bg-slate-100 dark:bg-slate-800' : 'h-[55vh] min-h-[360px] w-full bg-slate-100 dark:bg-slate-800'} />
-                {!navigationActive && !mapReady && !mapError && <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-500 dark:border-slate-800">Loading Google Maps…</p>}
+            )}
+            {mapError && !navigationActive && (
+              <p role="alert" className="absolute left-16 right-16 top-16 z-30 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-lg dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" style={{ top: 'max(4.5rem, calc(env(safe-area-inset-top) + 4rem))' }}>
+                {mapError}
+              </p>
+            )}
+            <div className="absolute inset-0">
+              <div className="h-full w-full">
+                <div ref={mapElement} role="application" aria-label="Map showing driving directions to the selected order" className="h-full w-full bg-slate-100 dark:bg-slate-800" />
+                {!navigationActive && !mapReady && !mapError && <p className="absolute left-1/2 top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-white/95 px-4 py-3 text-sm text-slate-600 shadow-lg dark:bg-slate-900/95 dark:text-slate-300"><LoaderCircle className="h-4 w-4 animate-spin" /> Loading map…</p>}
               </div>
               {navigationActive && route && leg && (
                 <>
@@ -773,6 +801,9 @@ function RiderScheduleContent() {
                               : 'Continue on the highlighted route'}
                         </p>
                       </div>
+                      <button type="button" onClick={() => riderPosition && mapRef.current?.panTo(riderPosition)} aria-label="Center map on my location" disabled={!riderPosition} className="shrink-0 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 disabled:opacity-40">
+                        <Crosshair className="h-5 w-5" />
+                      </button>
                       <button type="button" onClick={stopNavigation} aria-label="End navigation" className="shrink-0 rounded-full bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20">End</button>
                     </div>
                     {mapError && <p role="alert" className="pointer-events-auto mx-auto mt-2 max-w-xl rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 shadow">{mapError}</p>}
@@ -787,35 +818,54 @@ function RiderScheduleContent() {
                         <p className="text-lg font-bold">{formatDistance(remainingDistance)}</p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">{formatDuration(remainingDuration)} remaining</p>
                       </div>
+                      {selectedOrder?.phone && (
+                        <a
+                          href={`tel:${selectedOrder.phone.replace(/[^\d+]/g, '')}`}
+                          aria-label={`Call ${selectedOrder.customer || 'customer'}`}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                        >
+                          <Phone className="h-5 w-5" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 </>
               )}
-              <aside className={navigationActive ? 'hidden' : 'space-y-4'}>
+              <aside className={navigationActive ? 'hidden' : 'pointer-events-auto absolute inset-x-0 bottom-0 z-10 max-h-[58dvh] overflow-y-auto rounded-t-3xl border-t border-white/70 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl backdrop-blur dark:border-slate-700 dark:bg-slate-950/95 lg:bottom-4 lg:left-4 lg:right-auto lg:top-20 lg:max-h-none lg:w-[390px] lg:rounded-3xl lg:border lg:p-5'}>
                 <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                  <label htmlFor="rider-route-order" className="mb-2 block text-sm font-semibold">Select order</label>
+                  <p className="mb-3 text-xs font-bold uppercase tracking-widest text-red-600 dark:text-red-400">Your next stop</p>
+                  <label htmlFor="rider-route-order" className="mb-2 block text-sm font-semibold">Choose an assigned order</label>
                   <select
                     id="rider-route-order"
                     value={selectedOrderId ?? ''}
                     onChange={(event) => selectOrder(Number(event.target.value) || null)}
                     disabled={loadingOrders || routableOrders.length === 0}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950"
                   >
                     {routableOrders.length === 0 ? <option value="">No upcoming orders</option> : routableOrders.map((order) => (
                       <option key={order.id} value={order.id}>{formatDay(order.date)} · {order.time.slice(0, 5)} · {order.title}</option>
                     ))}
                   </select>
-                  {selectedOrder && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{[selectedOrder.customer, selectedOrder.location].filter(Boolean).join(' · ') || (selectedOrder.location_latitude !== null ? 'Customer map pin' : 'No location saved')}</p>}
+                  {selectedOrder && (
+                    <div className="mt-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+                      <p className="font-semibold">{selectedOrder.title}</p>
+                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{selectedOrder.location || (selectedOrder.location_latitude !== null ? 'Customer map pin' : 'No address saved')}</p>
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{formatDay(selectedOrder.date)} · {selectedOrder.time.slice(0, 5)}{selectedOrder.customer ? ` · ${selectedOrder.customer}` : ''}</p>
+                      {selectedOrder.phone && <a href={`tel:${selectedOrder.phone.replace(/[^\d+]/g, '')}`} className="mt-2 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-blue-700 dark:text-blue-300"><Phone className="h-4 w-4" /> Call customer</a>}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => void startNavigation()}
                     disabled={!mapReady || !destination || !selectedOrder || calculating || locating}
-                    className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {calculating || locating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Navigation className="h-4 w-4" />}
-                    {locating ? 'Finding your location…' : calculating ? 'Calculating route…' : navigationActive ? 'Restart navigation' : 'Start navigation'}
+                    {locating ? 'Finding your location…' : calculating ? 'Calculating route…' : 'Start navigation'}
                   </button>
-                  {navigationActive && <button type="button" onClick={stopNavigation} className="mt-2 min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">End navigation</button>}
+                  <button type="button" onClick={() => void getRiderLocation()} disabled={locating} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+                    <Crosshair className="h-4 w-4" /> {riderPosition ? 'Refresh my location' : 'Use my location'}
+                  </button>
                   {!riderPosition && <p className="mt-2 text-xs text-slate-500">Allow location access when prompted to start navigation.</p>}
                   {selectedOrder && !destination && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">This order needs an address or customer location pin before it can be routed.</p>}
                 </section>
