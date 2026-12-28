@@ -38,6 +38,7 @@ export default function BottomNav() {
       : isLaundryPartnerRole(userRole, userRoles, staffType)
         ? '/laundry/partner'
         : '/laundry';
+  const schedulePath = isRider && !isAdmin ? '/schedule/rider' : '/schedule';
 
   const isActive = (href: string) => pathname === href;
   const isLaundryActive = pathname === '/laundry' || pathname.startsWith('/laundry/');
@@ -51,7 +52,7 @@ export default function BottomNav() {
       return ['home', 'admin', 'laundry', 'schedule', ...(isRider ? ['rider'] : []), 'profile'];
     }
     if (isRider) {
-      return ['home', 'rider', 'laundry', 'profile'];
+      return ['home', 'rider', 'laundry', 'schedule', 'profile'];
     }
     if (staffDashboardType) {
       return ['home', staffDashboardType, 'laundry', 'profile'];
@@ -199,9 +200,9 @@ export default function BottomNav() {
         {/* Schedule */}
         {navItems.includes('schedule') && (
           <Link
-            href="/schedule"
+            href={schedulePath}
             className={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${
-              isActive('/schedule')
+              isActive(schedulePath)
                 ? 'text-red-600 dark:text-red-500'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}

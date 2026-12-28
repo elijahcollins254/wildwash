@@ -15,6 +15,7 @@ import {
   Phone,
   Route as RouteIcon,
   Crosshair,
+  X,
 } from 'lucide-react';
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -182,25 +183,59 @@ function distanceBetween(first: Point, second: Point) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
-function distanceAlongPath(start: Point, end: Point, path?: GoogleLatLng[]) {
+type RoutePosition = {
+  point: Point;
+  heading: number;
+  distance: number;
+  progress: number;
+};
+
+function snapToRoute(position: Point, path?: GoogleLatLng[]): RoutePosition | null {
   const points = path?.flatMap((point) => {
     const normalized = toPoint(point);
     return normalized ? [normalized] : [];
   }) ?? [];
   if (points.length < 2) return null;
 
-  const nearestIndex = (target: Point) => points.reduce((nearest, point, index) => (
-    distanceBetween(target, point) < distanceBetween(target, points[nearest]) ? index : nearest
-  ), 0);
-  const startIndex = nearestIndex(start);
-  const endIndex = nearestIndex(end);
-  if (endIndex < startIndex) return null;
-
-  let distance = distanceBetween(start, points[startIndex]) + distanceBetween(points[endIndex], end);
-  for (let index = startIndex; index < endIndex; index += 1) {
-    distance += distanceBetween(points[index], points[index + 1]);
+  let bestPosition: RoutePosition | null = null;
+  let progress = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index];
+    const end = points[index + 1];
+    const segmentLength = distanceBetween(start, end);
+    const meanLatitude = (start.lat + end.lat + position.lat) / 3;
+    const metersPerLongitudeDegree = 111320 * Math.cos(meanLatitude * Math.PI / 180);
+    const segmentX = (end.lng - start.lng) * metersPerLongitudeDegree;
+    const segmentY = (end.lat - start.lat) * 111320;
+    const positionX = (position.lng - start.lng) * metersPerLongitudeDegree;
+    const positionY = (position.lat - start.lat) * 111320;
+    const segmentLengthSquared = segmentX ** 2 + segmentY ** 2;
+    const fraction = segmentLengthSquared > 0
+      ? Math.max(0, Math.min(1, (positionX * segmentX + positionY * segmentY) / segmentLengthSquared))
+      : 0;
+    const snappedPoint = {
+      lat: start.lat + (end.lat - start.lat) * fraction,
+      lng: start.lng + (end.lng - start.lng) * fraction,
+    };
+    const distance = distanceBetween(position, snappedPoint);
+    if (!bestPosition || distance < bestPosition.distance) {
+      bestPosition = {
+        point: snappedPoint,
+        heading: bearingBetween(start, end),
+        distance,
+        progress: progress + segmentLength * fraction,
+      };
+    }
+    progress += segmentLength;
   }
-  return distance;
+  return bestPosition;
+}
+
+function distanceAlongPath(start: Point, end: Point, path?: GoogleLatLng[]) {
+  const startPosition = snapToRoute(start, path);
+  const endPosition = snapToRoute(end, path);
+  if (!startPosition || !endPosition || endPosition.progress < startPosition.progress) return null;
+  return endPosition.progress - startPosition.progress;
 }
 
 function bearingBetween(first: Point, second: Point) {
@@ -253,6 +288,7 @@ function RiderScheduleContent() {
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('upcoming');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [riderPosition, setRiderPosition] = useState<Point | null>(null);
+  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
   const [route, setRoute] = useState<GoogleRoute | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [mapReady, setMapReady] = useState(false);
@@ -421,6 +457,7 @@ function RiderScheduleContent() {
           if (typeof coords.heading === 'number' && Number.isFinite(coords.heading)) {
             headingRef.current = coords.heading;
           }
+          setLocationAccuracy(Number.isFinite(coords.accuracy) ? coords.accuracy : null);
           setRiderPosition(position);
           setMapError('');
           setLocating(false);
@@ -433,7 +470,7 @@ function RiderScheduleContent() {
           setLocating(false);
           resolve(null);
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
       );
     });
   }, []);
@@ -525,6 +562,31 @@ function RiderScheduleContent() {
     setNavigationActive(false);
   }, []);
 
+  const closeMap = useCallback(() => {
+    stopNavigation();
+    setActiveTab('orders');
+  }, [stopNavigation]);
+
+  const recenterMap = useCallback(async () => {
+    const position = riderPosition ?? await getRiderLocation();
+    const map = mapRef.current;
+    if (!position || !map) return;
+
+    const routePosition = navigationActive
+      ? snapToRoute(position, routeRef.current?.path)
+      : null;
+    const focusPoint = routePosition?.point ?? position;
+    const heading = routePosition?.heading ?? headingRef.current;
+    map.setZoom(navigationActive ? 18 : 16);
+    if (navigationActive && MAP_ID && heading !== null) {
+      map.setHeading(heading);
+      map.setTilt(55);
+      map.panTo(pointAhead(focusPoint, heading, 90));
+    } else {
+      map.panTo(focusPoint);
+    }
+  }, [getRiderLocation, navigationActive, riderPosition]);
+
   useEffect(() => {
     if (activeTab !== 'map') stopNavigation();
   }, [activeTab, stopNavigation]);
@@ -541,10 +603,14 @@ function RiderScheduleContent() {
       const normalized = toPoint(point);
       return normalized ? [normalized] : [];
     }) ?? [];
+    const routePosition = snapToRoute(origin, routePath);
     const nextRoutePoint = routePath.find((point) => distanceBetween(origin, point) > 5);
-    const routeHeading = nextRoutePoint ? bearingBetween(origin, nextRoutePoint) : null;
-    const heading = headingRef.current ?? routeHeading;
+    const routeHeading = routePosition?.heading
+      ?? (nextRoutePoint ? bearingBetween(origin, nextRoutePoint) : null);
+    const heading = routeHeading ?? headingRef.current;
     if (heading !== null) headingRef.current = heading;
+    if (routePosition) riderMarkerRef.current?.setPosition(routePosition.point);
+    const markerPosition = routePosition?.point ?? origin;
     riderMarkerRef.current?.setLabel('');
     riderMarkerRef.current?.setIcon({
       path: mapsApiRef.current?.SymbolPath.FORWARD_CLOSED_ARROW ?? 2,
@@ -560,9 +626,9 @@ function RiderScheduleContent() {
     if (MAP_ID && heading !== null) {
       mapRef.current?.setHeading(heading);
       mapRef.current?.setTilt(55);
-      mapRef.current?.panTo(pointAhead(origin, heading, 90));
+      mapRef.current?.panTo(pointAhead(markerPosition, heading, 90));
     } else {
-      mapRef.current?.panTo(origin);
+      mapRef.current?.panTo(markerPosition);
     }
 
     setNavigationActive(true);
@@ -570,16 +636,20 @@ function RiderScheduleContent() {
       ({ coords }) => {
         const position = { lat: coords.latitude, lng: coords.longitude };
         const previousPosition = previousPositionRef.current;
+        const routePosition = snapToRoute(position, routeRef.current?.path);
         const movementHeading = previousPosition && distanceBetween(previousPosition, position) > 4
           ? bearingBetween(previousPosition, position)
           : null;
-        const nextHeading = typeof coords.heading === 'number' && Number.isFinite(coords.heading)
-          ? coords.heading
-          : movementHeading ?? headingRef.current;
+        const nextHeading = routePosition?.heading
+          ?? (typeof coords.heading === 'number' && Number.isFinite(coords.heading)
+            ? coords.heading
+            : movementHeading ?? headingRef.current);
+        const markerPosition = routePosition?.point ?? position;
         previousPositionRef.current = position;
         if (nextHeading !== null) headingRef.current = nextHeading;
+        setLocationAccuracy(Number.isFinite(coords.accuracy) ? coords.accuracy : null);
         setRiderPosition(position);
-        riderMarkerRef.current?.setPosition(position);
+        riderMarkerRef.current?.setPosition(markerPosition);
         if (nextHeading !== null) {
           riderMarkerRef.current?.setIcon({
             path: mapsApiRef.current?.SymbolPath.FORWARD_CLOSED_ARROW ?? 2,
@@ -595,9 +665,9 @@ function RiderScheduleContent() {
         if (map && MAP_ID && nextHeading !== null) {
           map.setHeading(nextHeading);
           map.setTilt(55);
-          map.panTo(pointAhead(position, nextHeading, 90));
+          map.panTo(pointAhead(markerPosition, nextHeading, 90));
         } else {
-          map?.panTo(position);
+          map?.panTo(markerPosition);
         }
         const routeSteps = routeRef.current?.legs?.[0]?.steps ?? [];
         setCurrentStepIndex((currentIndex) => {
@@ -605,7 +675,7 @@ function RiderScheduleContent() {
           while (nextIndex < routeSteps.length) {
             const endLocation = routeSteps[nextIndex].endLocation;
             const stepEnd = endLocation ? toPoint(endLocation) : null;
-            if (!stepEnd || distanceBetween(position, stepEnd) > 45) break;
+            if (!stepEnd || distanceBetween(position, stepEnd) > 10) break;
             nextIndex += 1;
           }
           return nextIndex;
@@ -615,7 +685,7 @@ function RiderScheduleContent() {
         console.error('Rider navigation location tracking failed.', locationError);
         setMapError('Live location updates stopped. Check device location services and restart navigation.');
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 3000 },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
   }, [getDirections, getRiderLocation, stopNavigation]);
 
@@ -797,8 +867,11 @@ function RiderScheduleContent() {
                     <p className="truncate text-sm font-semibold">{selectedOrder?.title ?? 'Choose an assigned order'}</p>
                   </div>
                 </div>
-                <button type="button" onClick={() => riderPosition ? mapRef.current?.panTo(riderPosition) : void getRiderLocation()} disabled={locating} aria-label="Center map on my location" className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100">
+                <button type="button" onClick={() => void recenterMap()} disabled={locating} aria-label="Center map on my location" className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100">
                   {locating ? <LoaderCircle className="h-5 w-5 animate-spin" /> : <Crosshair className="h-5 w-5" />}
+                </button>
+                <button type="button" onClick={closeMap} aria-label="Close map" className="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg dark:bg-slate-900 dark:text-slate-100">
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             )}
@@ -828,11 +901,19 @@ function RiderScheduleContent() {
                               ? `You’ve arrived at ${selectedOrder?.title ?? 'your destination'}`
                               : 'Continue on the highlighted route'}
                         </p>
+                        <p className={`mt-2 text-xs ${locationAccuracy !== null && locationAccuracy <= 10 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                          {locationAccuracy === null
+                            ? 'GPS accuracy unavailable'
+                            : `GPS reported accuracy ±${Math.round(locationAccuracy)} m`}
+                        </p>
                       </div>
-                      <button type="button" onClick={() => riderPosition && mapRef.current?.panTo(riderPosition)} aria-label="Center map on my location" disabled={!riderPosition} className="shrink-0 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 disabled:opacity-40">
+                      <button type="button" onClick={() => void recenterMap()} aria-label="Center map on my location" disabled={locating || !riderPosition} className="shrink-0 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 disabled:opacity-40">
                         <Crosshair className="h-5 w-5" />
                       </button>
-                      <button type="button" onClick={stopNavigation} aria-label="End navigation" className="shrink-0 rounded-full bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20">End</button>
+                      <button type="button" onClick={stopNavigation} aria-label="End navigation" className="shrink-0 rounded-full bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700">End</button>
+                      <button type="button" onClick={closeMap} aria-label="Close map" className="shrink-0 rounded-full bg-white/10 p-2 text-white hover:bg-white/20">
+                        <X className="h-5 w-5" />
+                      </button>
                     </div>
                     {mapError && <p role="alert" className="pointer-events-auto mx-auto mt-2 max-w-xl rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 shadow">{mapError}</p>}
                   </div>
