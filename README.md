@@ -7,6 +7,7 @@ Maps JavaScript API. Configure a browser API key in the Next.js environment:
 
 ```dotenv
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_browser_key
+NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID=your_vector_map_id
 ```
 
 In Google Cloud Console, enable billing and **Maps JavaScript API**, then create
@@ -20,6 +21,11 @@ Next.js.
 On booking and profile maps, choose **Use my location** and allow location
 access in the browser. The browser geolocation API requires HTTPS except on
 localhost. The user can also tap the map or drag the pin to select a location.
+
+The rider's focused navigation view uses the map ID for a tilted, heading-up
+camera while following the rider. Create a map ID with vector rendering enabled
+in Google Cloud Console and set `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID`. Without it,
+navigation still follows the rider with a close, north-up map view.
 
 ## Meta Conversions API
 

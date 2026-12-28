@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
 const DEFAULT_MAP_CENTER = { lat: -1.1, lng: 37.014 };
 
 type ScheduledOrder = {
@@ -42,11 +43,25 @@ type GoogleBounds = { extend: (point: Point) => void };
 type GoogleMap = {
   fitBounds: (bounds: GoogleBounds, padding?: number) => void;
   panTo: (point: Point) => void;
+  setHeading: (heading: number) => void;
+  setTilt: (tilt: number) => void;
+  setZoom: (zoom: number) => void;
 };
 type GooglePolyline = { setMap: (map: GoogleMap | null) => void };
 type GoogleMarker = {
   setMap: (map: GoogleMap | null) => void;
   setPosition: (position: Point) => void;
+  setIcon: (icon: GoogleSymbol) => void;
+  setLabel: (label: string) => void;
+};
+type GoogleSymbol = {
+  path: string | number;
+  fillColor: string;
+  fillOpacity: number;
+  strokeColor: string;
+  strokeWeight: number;
+  scale: number;
+  rotation: number;
 };
 type GoogleRouteStep = {
   instructions?: string;
@@ -85,6 +100,7 @@ type GoogleMapsApi = {
     mapTypeControl: boolean;
     streetViewControl: boolean;
     fullscreenControl: boolean;
+    mapId?: string;
   }) => GoogleMap;
   Polyline: new (options: {
     map: GoogleMap;
@@ -99,6 +115,7 @@ type GoogleMapsApi = {
     title: string;
     label: string;
   }) => GoogleMarker;
+  SymbolPath: { FORWARD_CLOSED_ARROW: number };
   LatLngBounds: new () => GoogleBounds;
   importLibrary: (library: 'maps' | 'routes') => Promise<unknown>;
 };
@@ -161,6 +178,55 @@ function distanceBetween(first: Point, second: Point) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
+function distanceAlongPath(start: Point, end: Point, path?: GoogleLatLng[]) {
+  const points = path?.flatMap((point) => {
+    const normalized = toPoint(point);
+    return normalized ? [normalized] : [];
+  }) ?? [];
+  if (points.length < 2) return null;
+
+  const nearestIndex = (target: Point) => points.reduce((nearest, point, index) => (
+    distanceBetween(target, point) < distanceBetween(target, points[nearest]) ? index : nearest
+  ), 0);
+  const startIndex = nearestIndex(start);
+  const endIndex = nearestIndex(end);
+  if (endIndex < startIndex) return null;
+
+  let distance = distanceBetween(start, points[startIndex]) + distanceBetween(points[endIndex], end);
+  for (let index = startIndex; index < endIndex; index += 1) {
+    distance += distanceBetween(points[index], points[index + 1]);
+  }
+  return distance;
+}
+
+function bearingBetween(first: Point, second: Point) {
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const latitude1 = radians(first.lat);
+  const latitude2 = radians(second.lat);
+  const longitudeDelta = radians(second.lng - first.lng);
+  const y = Math.sin(longitudeDelta) * Math.cos(latitude2);
+  const x = Math.cos(latitude1) * Math.sin(latitude2)
+    - Math.sin(latitude1) * Math.cos(latitude2) * Math.cos(longitudeDelta);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function pointAhead(point: Point, bearing: number, meters: number): Point {
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const angularDistance = meters / 6371000;
+  const direction = radians(bearing);
+  const latitude1 = radians(point.lat);
+  const longitude1 = radians(point.lng);
+  const latitude2 = Math.asin(
+    Math.sin(latitude1) * Math.cos(angularDistance)
+      + Math.cos(latitude1) * Math.sin(angularDistance) * Math.cos(direction),
+  );
+  const longitude2 = longitude1 + Math.atan2(
+    Math.sin(direction) * Math.sin(angularDistance) * Math.cos(latitude1),
+    Math.cos(angularDistance) - Math.sin(latitude1) * Math.sin(latitude2),
+  );
+  return { lat: latitude2 * 180 / Math.PI, lng: longitude2 * 180 / Math.PI };
+}
+
 function stepInstructions(step: GoogleRouteStep) {
   return step.navigationInstruction?.instructions || step.instructions || 'Continue along the route';
 }
@@ -175,6 +241,8 @@ function RiderScheduleContent() {
   const riderMarkerRef = useRef<GoogleMarker | null>(null);
   const routeRef = useRef<GoogleRoute | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const previousPositionRef = useRef<Point | null>(null);
+  const headingRef = useRef<number | null>(null);
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('orders');
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('upcoming');
@@ -243,6 +311,7 @@ function RiderScheduleContent() {
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: true,
+        ...(MAP_ID ? { mapId: MAP_ID } : {}),
       });
       mapsApiRef.current = mapsApi;
       routeApiRef.current = Route;
@@ -332,6 +401,10 @@ function RiderScheduleContent() {
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
           const position = { lat: coords.latitude, lng: coords.longitude };
+          previousPositionRef.current = position;
+          if (typeof coords.heading === 'number' && Number.isFinite(coords.heading)) {
+            headingRef.current = coords.heading;
+          }
           setRiderPosition(position);
           setMapError('');
           setLocating(false);
@@ -439,18 +512,74 @@ function RiderScheduleContent() {
 
   const startNavigation = useCallback(async () => {
     stopNavigation();
+    headingRef.current = null;
     const origin = await getRiderLocation();
     if (!origin) return;
     const routeStarted = await getDirections(origin);
     if (!routeStarted || !navigator.geolocation) return;
 
+    const routePath = routeRef.current?.path?.flatMap((point) => {
+      const normalized = toPoint(point);
+      return normalized ? [normalized] : [];
+    }) ?? [];
+    const nextRoutePoint = routePath.find((point) => distanceBetween(origin, point) > 5);
+    const routeHeading = nextRoutePoint ? bearingBetween(origin, nextRoutePoint) : null;
+    const heading = headingRef.current ?? routeHeading;
+    if (heading !== null) headingRef.current = heading;
+    riderMarkerRef.current?.setLabel('');
+    riderMarkerRef.current?.setIcon({
+      path: mapsApiRef.current?.SymbolPath.FORWARD_CLOSED_ARROW ?? 2,
+      fillColor: '#dc2626',
+      fillOpacity: 1,
+      strokeColor: '#ffffff',
+      strokeWeight: 2,
+      scale: 6,
+      rotation: heading ?? 0,
+    });
+    previousPositionRef.current = origin;
+    mapRef.current?.setZoom(18);
+    if (MAP_ID && heading !== null) {
+      mapRef.current?.setHeading(heading);
+      mapRef.current?.setTilt(55);
+      mapRef.current?.panTo(pointAhead(origin, heading, 90));
+    } else {
+      mapRef.current?.panTo(origin);
+    }
+
     setNavigationActive(true);
     watchIdRef.current = navigator.geolocation.watchPosition(
       ({ coords }) => {
         const position = { lat: coords.latitude, lng: coords.longitude };
+        const previousPosition = previousPositionRef.current;
+        const movementHeading = previousPosition && distanceBetween(previousPosition, position) > 4
+          ? bearingBetween(previousPosition, position)
+          : null;
+        const nextHeading = typeof coords.heading === 'number' && Number.isFinite(coords.heading)
+          ? coords.heading
+          : movementHeading ?? headingRef.current;
+        previousPositionRef.current = position;
+        if (nextHeading !== null) headingRef.current = nextHeading;
         setRiderPosition(position);
         riderMarkerRef.current?.setPosition(position);
-        mapRef.current?.panTo(position);
+        if (nextHeading !== null) {
+          riderMarkerRef.current?.setIcon({
+            path: mapsApiRef.current?.SymbolPath.FORWARD_CLOSED_ARROW ?? 2,
+            fillColor: '#dc2626',
+            fillOpacity: 1,
+            strokeColor: '#ffffff',
+            strokeWeight: 2,
+            scale: 6,
+            rotation: nextHeading,
+          });
+        }
+        const map = mapRef.current;
+        if (map && MAP_ID && nextHeading !== null) {
+          map.setHeading(nextHeading);
+          map.setTilt(55);
+          map.panTo(pointAhead(position, nextHeading, 90));
+        } else {
+          map?.panTo(position);
+        }
         const routeSteps = routeRef.current?.legs?.[0]?.steps ?? [];
         setCurrentStepIndex((currentIndex) => {
           let nextIndex = currentIndex;
@@ -492,11 +621,21 @@ function RiderScheduleContent() {
       0,
     ))
     : undefined;
+  const activeStepEnd = activeStep?.endLocation ? toPoint(activeStep.endLocation) : null;
+  const nextTurnDistance = activeStepEnd && riderPosition
+    ? distanceAlongPath(riderPosition, activeStepEnd, route?.path)
+      ?? distanceBetween(riderPosition, activeStepEnd)
+    : activeStep?.distanceMeters;
+  const remainingDuration = typeof leg?.durationMillis === 'number'
+    && typeof leg.distanceMeters === 'number'
+    && leg.distanceMeters > 0
+    ? leg.durationMillis * ((remainingDistance ?? leg.distanceMeters) / leg.distanceMeters)
+    : leg?.durationMillis;
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-6xl">
-        <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        {!navigationActive && <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <Link href="/rider" className="inline-flex items-center gap-1 text-sm font-medium text-red-600 hover:underline dark:text-red-400">
               <ArrowLeft className="h-4 w-4" /> Rider dashboard
@@ -508,9 +647,9 @@ function RiderScheduleContent() {
             <span><strong className="text-slate-900 dark:text-white">{orders.filter((order) => !order.completed).length}</strong> upcoming</span>
             <span><strong className="text-emerald-600">{orders.filter((order) => order.completed).length}</strong> completed</span>
           </div>
-        </header>
+        </header>}
 
-        <nav className="mb-5 flex border-b border-slate-200 dark:border-slate-800" aria-label="Rider schedule views" role="tablist">
+        {!navigationActive && <nav className="mb-5 flex border-b border-slate-200 dark:border-slate-800" aria-label="Rider schedule views" role="tablist">
           {([
             ['orders', 'Orders'],
             ['map', 'Map & directions'],
@@ -531,9 +670,9 @@ function RiderScheduleContent() {
               {label}
             </button>
           ))}
-        </nav>
+        </nav>}
 
-        {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+        {!navigationActive && error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
 
         {activeTab === 'orders' ? (
           <section id="rider-schedule-panel-orders" role="tabpanel" aria-labelledby="rider-schedule-tab-orders">
@@ -612,12 +751,47 @@ function RiderScheduleContent() {
               </button>
             </div>
             {(mapError || (!API_KEY && activeTab === 'map')) && <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{mapError || 'Google Maps is not configured.'}</p>}
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <div ref={mapElement} role="application" aria-label="Map showing driving directions to the selected order" className="h-[55vh] min-h-[360px] w-full bg-slate-100 dark:bg-slate-800" />
-                {!mapReady && !mapError && <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-500 dark:border-slate-800">Loading Google Maps…</p>}
+            <div className={navigationActive ? 'fixed inset-0 z-50 bg-slate-950' : 'grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]'}>
+              <div className={navigationActive ? 'h-full w-full' : 'overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}>
+                <div ref={mapElement} role="application" aria-label="Map showing driving directions to the selected order" className={navigationActive ? 'h-[100dvh] w-full bg-slate-100 dark:bg-slate-800' : 'h-[55vh] min-h-[360px] w-full bg-slate-100 dark:bg-slate-800'} />
+                {!navigationActive && !mapReady && !mapError && <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-500 dark:border-slate-800">Loading Google Maps…</p>}
               </div>
-              <aside className="space-y-4">
+              {navigationActive && route && leg && (
+                <>
+                  <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-4" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
+                    <div className="pointer-events-auto mx-auto flex max-w-xl items-start gap-3 rounded-2xl bg-slate-950/95 p-4 text-white shadow-xl">
+                      <Navigation className="mt-1 h-7 w-7 shrink-0 text-emerald-400" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">
+                          {activeStep ? `In ${formatDistance(nextTurnDistance)}` : steps.length ? 'Destination reached' : 'Follow route'}
+                        </p>
+                        <p className="mt-1 text-xl font-bold leading-tight sm:text-2xl">
+                          {activeStep
+                            ? stepInstructions(activeStep)
+                            : steps.length
+                              ? `You’ve arrived at ${selectedOrder?.title ?? 'your destination'}`
+                              : 'Continue on the highlighted route'}
+                        </p>
+                      </div>
+                      <button type="button" onClick={stopNavigation} aria-label="End navigation" className="shrink-0 rounded-full bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20">End</button>
+                    </div>
+                    {mapError && <p role="alert" className="pointer-events-auto mx-auto mt-2 max-w-xl rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 shadow">{mapError}</p>}
+                  </div>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-4" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+                    <div className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between gap-4 rounded-2xl bg-white/95 p-4 text-slate-900 shadow-xl backdrop-blur dark:bg-slate-900/95 dark:text-white">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{selectedOrder?.title}</p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{selectedOrder?.location || selectedOrder?.customer}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-lg font-bold">{formatDistance(remainingDistance)}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{formatDuration(remainingDuration)} remaining</p>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+              <aside className={navigationActive ? 'hidden' : 'space-y-4'}>
                 <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <label htmlFor="rider-route-order" className="mb-2 block text-sm font-semibold">Select order</label>
                   <select
