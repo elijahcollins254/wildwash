@@ -293,7 +293,7 @@ export default function ScheduleBookingPage() {
                 ) : null}
                 {selectedServices.length > 0 && (
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Estimated total: KSh {selectedServices.reduce((total, service) => total + service.price, 0).toFixed(2)}
+                    Estimated total: KSh {selectedServices.reduce((total, service) => total + Number(service.price), 0).toFixed(2)}
                   </p>
                 )}
               </fieldset>
