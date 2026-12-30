@@ -119,15 +119,15 @@ export default function ScheduleLocationPage() {
   }
 
   return (
-    <main className="bg-slate-100 px-2 py-2 text-slate-900 sm:px-4 sm:py-4">
-      <section className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2.5 sm:gap-3 sm:px-5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
-            <MapPin className="h-5 w-5" />
+    <main className="min-h-screen bg-slate-100 px-2 py-2 text-slate-900 sm:px-4 sm:py-4">
+      <section className="mx-auto max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 sm:gap-3 sm:px-5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <MapPin className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-base font-bold leading-tight sm:text-xl">Confirm your service location</h1>
-            <p className="text-xs text-slate-600 sm:text-sm">Search, tap the map, or use your current location.</p>
+            <h1 className="text-sm font-bold leading-tight sm:text-lg">Confirm your service location</h1>
+            <p className="text-[11px] text-slate-600 sm:text-xs">Search an address, tap the map, or use your current location.</p>
           </div>
         </header>
 
@@ -142,14 +142,14 @@ export default function ScheduleLocationPage() {
           </div>
         ) : request ? (
           <form onSubmit={submitLocation} className="flex flex-col gap-2 p-2 sm:p-3">
-            <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-1.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-1">
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">Appointment</p>
-                <p className="truncate text-xs font-semibold sm:text-base">
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-500 sm:text-[10px]">Appointment</p>
+                <p className="truncate text-xs font-semibold sm:text-sm">
                   {request.customer ? `${request.customer} — ` : ''}{request.title}
                 </p>
               </div>
-              <p className="shrink-0 text-right text-[11px] font-medium text-slate-600 sm:text-sm">
+              <p className="shrink-0 text-right text-[10px] font-medium leading-tight text-slate-600 sm:text-xs">
                 {new Intl.DateTimeFormat('en-KE', {
                   day: 'numeric',
                   month: 'short',
@@ -161,7 +161,7 @@ export default function ScheduleLocationPage() {
 
             <PickupMap
               className="w-full"
-              mapClassName="h-[34vh] min-h-[240px] max-h-[380px] w-full rounded-xl"
+              mapClassName="h-[52vh] min-h-[340px] max-h-[560px] w-full rounded-xl sm:h-[58vh] sm:min-h-[420px] sm:max-h-[640px]"
               position={position}
               hasPin={hasPin}
               onChange={(nextPosition) => {
@@ -185,14 +185,14 @@ export default function ScheduleLocationPage() {
               markerTitle="Your pickup or delivery location"
             />
 
-            <label className="flex items-center gap-2">
-              <span className="shrink-0 text-xs font-semibold sm:text-sm">Address/details</span>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold sm:text-sm">Address or access details <span className="font-normal text-slate-500">(optional)</span></span>
               <input
                 maxLength={255}
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
-                placeholder="Building, gate, or floor (optional)"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                placeholder="Building, gate, floor, or other helpful details"
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
               />
             </label>
 
