@@ -470,70 +470,55 @@ export default function HomePage() {
   };
 
   const renderServiceCard = (service: ServiceWithUI) => (
-    <div
-      key={service.id}
-      className="block"
-    >
-      <Link href={`/services/${service.id}`} className="group block h-full">
-        <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden hover:shadow-xl hover:shadow-red-600/5 hover:border-red-600/20 dark:hover:border-red-600/20 transition-all duration-300 h-[360px] flex flex-col cursor-pointer transform hover:-translate-y-1">
-          <div className="relative min-h-0 flex-[3] bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800 dark:to-slate-950 flex items-center justify-center border-b border-slate-200 dark:border-slate-800 rounded-t-2xl overflow-hidden">
-            {service.image_url ? (
-              <StableImage
-                src={service.image_url}
-                alt={service.name}
-                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-              />
-            ) : (
-              <div className="flex flex-col items-center">
-                {service.icon ? (
-                  <service.icon className="w-14 h-14 text-slate-400 dark:text-slate-600 mb-2 group-hover:text-red-500 transition-colors" />
-                ) : (
-                  <SparklesIcon className="w-14 h-14 text-slate-400 dark:text-slate-600 mb-2 group-hover:text-red-500 transition-colors" />
-                )}
-                <span className="text-xs text-slate-500 dark:text-slate-500 font-medium">
-                  {categoryLabels[service.category || ""] || service.category}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="min-h-0 flex-1 px-3 py-2 flex flex-col">
-            <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+    <article key={service.id} className="group min-w-0">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-slate-200 shadow-sm ring-1 ring-slate-900/5 transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lg dark:bg-slate-900 dark:ring-white/10">
+        <Link href={`/services/${service.id}`} className="absolute inset-0 block">
+          {service.image_url ? (
+            <StableImage
+              src={service.image_url}
+              alt={service.name}
+              className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            />
+          ) : (
+            <div className="grid h-full place-items-center bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-950">
+              {service.icon ? (
+                <service.icon className="h-14 w-14 text-slate-400 dark:text-slate-600" />
+              ) : (
+                <SparklesIcon className="h-14 w-14 text-slate-400 dark:text-slate-600" />
+              )}
+            </div>
+          )}
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-3 pt-16 text-left text-white sm:px-4 sm:pb-4">
+            <p className="mb-1 truncate text-[10px] font-medium text-white/75 sm:text-xs">
+              {categoryLabels[service.category || ""] || service.category || "Service"}
+            </p>
+            <h3 className="line-clamp-2 text-sm font-bold leading-snug sm:text-base">
               {service.name}
             </h3>
-            {service.description && (
-              <p className="line-clamp-1 text-xs text-slate-600 dark:text-slate-500">
-                {service.description}
-              </p>
-            )}
-            <div className="mt-auto flex items-center justify-between gap-2">
-              <div className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
-                KSh {Number(service.price).toLocaleString()}
-              </div>
-              <button
-                aria-label={`Add ${service.name} to cart`}
-                disabled={isLoading}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  handleAddToCart(service);
-                }}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-medium transition-all transform active:scale-95 ${
-                  addedItem === service.id
-                    ? "bg-green-500 text-white"
-                    : "bg-red-600 text-white hover:bg-red-700 hover:shadow-md"
-                }`}
-              >
-                {addedItem === service.id ? (
-                  <CheckBadgeIcon className="h-4 w-4" />
-                ) : (
-                  <span aria-hidden="true" className="text-xl leading-none">+</span>
-                )}
-              </button>
-            </div>
+            <p className="mt-1.5 text-sm font-black sm:text-base">
+              KSh {Number(service.price).toLocaleString()}
+            </p>
           </div>
-        </div>
-      </Link>
-    </div>
+        </Link>
+        <button
+          type="button"
+          aria-label={`Add ${service.name} to cart`}
+          disabled={isLoading}
+          onClick={() => handleAddToCart(service)}
+          className={`absolute right-2 top-2 z-10 grid h-9 w-9 place-items-center rounded-full text-white shadow-lg transition disabled:cursor-not-allowed disabled:opacity-60 ${
+            addedItem === service.id
+              ? "bg-green-600"
+              : "bg-red-600 hover:bg-red-700"
+          }`}
+        >
+          {addedItem === service.id ? (
+            <CheckBadgeIcon className="h-4 w-4" />
+          ) : (
+            <span aria-hidden="true" className="text-xl leading-none">+</span>
+          )}
+        </button>
+      </div>
+    </article>
   );
 
   const promoAndOffers = (
