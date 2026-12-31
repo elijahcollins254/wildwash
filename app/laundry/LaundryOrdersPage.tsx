@@ -670,10 +670,10 @@ export default function LaundryOrdersPage({
         </div>
 
         {selected && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 md:items-center md:justify-center md:p-4" onMouseDown={(event) => {
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4" onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelected(null);
           }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="h-full w-full max-w-2xl overflow-y-auto bg-white p-3 shadow-2xl dark:bg-slate-900 sm:p-4 md:h-auto md:max-h-[90vh] md:rounded-2xl">
+            <section role="dialog" aria-modal="true" aria-labelledby="order-panel-title" className="max-h-[calc(100dvh_-_1.5rem)] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-3 shadow-2xl dark:bg-slate-900 sm:max-h-[90vh] sm:p-4 md:p-5">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Order details</p>

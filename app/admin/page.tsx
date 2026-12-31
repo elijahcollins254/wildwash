@@ -1140,7 +1140,7 @@ export default function AdminPage(): React.ReactElement {
     }
 
     return (
-      <div>
+      <div className="min-w-0">
         {/* Tab Navigation */}
         <div className="mb-8 flex gap-2 sm:gap-3 md:gap-4 overflow-x-auto overflow-y-hidden pb-2 -mx-4 px-4 sm:mx-0 sm:px-0">
           <button
@@ -1351,7 +1351,7 @@ export default function AdminPage(): React.ReactElement {
 
         {/* Summary - Only show for Orders tab */}
         {activeTab === 'orders' && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
+        <div className="mb-6 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
           <StatCard icon={<Users />} label="Total Orders" value={adminStats ? String(adminStats.total_orders) : adminStatsLoading ? '…' : '—'} />
           <StatCard icon={<Loader2 />} label="In Progress" value={adminStats ? String(adminStats.in_progress) : adminStatsLoading ? '…' : '—'} />
           <StatCard icon={<CheckCircle />} label="Completed" value={adminStats ? String(adminStats.completed) : adminStatsLoading ? '…' : '—'} />
@@ -1375,8 +1375,8 @@ export default function AdminPage(): React.ReactElement {
 
         {/* Recent Orders - Orders Tab */}
         {activeTab === 'orders' && (
-        <div className="mb-8">
-          <div className="rounded-2xl bg-white/80 dark:bg-slate-900/50 backdrop-blur-sm p-6 shadow-lg shadow-slate-200/20 dark:shadow-slate-900/30 border border-slate-200/50 dark:border-slate-700/50">
+        <div className="mb-8 min-w-0">
+          <div className="rounded-2xl bg-white/80 p-3 shadow-lg shadow-slate-200/20 backdrop-blur-sm border border-slate-200/50 dark:border-slate-700/50 dark:bg-slate-900/50 sm:p-6 dark:shadow-slate-900/30">
             <h2 className="text-xl font-semibold mb-4 text-slate-900 dark:text-white">Recent Orders</h2>
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-[200px]">
@@ -2757,35 +2757,35 @@ export default function AdminPage(): React.ReactElement {
 
   return (
     <RouteGuard requireAdmin>
-      <div className="min-h-screen bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] dark:from-[#071025] dark:via-[#041022] dark:to-[#011018] text-slate-900 dark:text-slate-100 py-12">
-        <div className="max-w-7xl mx-auto px-4">
-          <header className="mb-6 flex items-start justify-between gap-4">
+      <div className="min-h-screen overflow-x-clip bg-gradient-to-b from-white via-[#f8fafc] to-[#eef2ff] py-4 text-slate-900 dark:from-[#071025] dark:via-[#041022] dark:to-[#011018] dark:text-slate-100 sm:py-12">
+        <div className="mx-auto min-w-0 max-w-7xl px-3 sm:px-4">
+          <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div>
-              <h1 className="text-3xl font-extrabold">Admin</h1>
+              <h1 className="text-2xl font-extrabold sm:text-3xl">Admin</h1>
             </div>
 
-            <div className="flex gap-3 items-center">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-3">
               <Link
                 href="/admin/inventory"
-                className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10"
+                className="inline-flex min-w-0 items-center justify-center gap-2 rounded-full border bg-white/90 px-2 py-2 text-center text-xs hover:bg-white dark:bg-white/5 dark:hover:bg-white/10 sm:px-3 sm:text-sm"
               >
                 <Boxes className="w-4 h-4" /> Inventory
               </Link>
               <Link
                 href="/admin/balance-sheet"
-                className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10"
+                className="inline-flex min-w-0 items-center justify-center gap-2 rounded-full border bg-white/90 px-2 py-2 text-center text-xs hover:bg-white dark:bg-white/5 dark:hover:bg-white/10 sm:px-3 sm:text-sm"
               >
                 <FileText className="w-4 h-4" /> Balance sheet
               </Link>
               <Link
                 href="/admin/expenses"
-                className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10"
+                className="inline-flex min-w-0 items-center justify-center gap-2 rounded-full border bg-white/90 px-2 py-2 text-center text-xs hover:bg-white dark:bg-white/5 dark:hover:bg-white/10 sm:px-3 sm:text-sm"
               >
                 <Receipt className="w-4 h-4" /> Expenses
               </Link>
               <button
                 onClick={refreshAll}
-                className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm bg-white/90 dark:bg-white/5"
+                className="inline-flex min-w-0 items-center justify-center gap-2 rounded-full border bg-white/90 px-2 py-2 text-xs dark:bg-white/5 sm:px-3 sm:text-sm"
               >
                 <RefreshCw className="w-4 h-4" /> Refresh
               </button>
@@ -2839,19 +2839,19 @@ function latestTimeSummary(arr: Array<any>) {
 
 function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-xl bg-white/80 dark:bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4 shadow-lg shadow-slate-200/20 dark:shadow-slate-900/30 border border-slate-200/50 dark:border-slate-700/50 flex flex-col gap-1 sm:gap-2 transition-all duration-300 hover:shadow-xl hover:scale-[1.02]">
+    <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-slate-200/50 bg-white/80 p-3 shadow-lg shadow-slate-200/20 backdrop-blur-sm transition-all duration-300 hover:scale-[1.02] hover:shadow-xl dark:border-slate-700/50 dark:bg-slate-900/50 dark:shadow-slate-900/30 sm:gap-2 sm:p-4">
       <div className="flex items-center gap-1.5 text-red-600">
         <span className="w-4 h-4 sm:w-5 sm:h-5">{icon}</span>
         <span className="font-medium text-slate-600 dark:text-slate-300 text-xs sm:text-sm truncate">{label}</span>
       </div>
-      <div className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white">{value}</div>
+      <div className="break-words text-base font-bold leading-tight text-slate-900 dark:text-white sm:text-2xl">{value}</div>
     </div>
   );
 }
 
 function ChartCard({ title, children }: { title: string; children: React.ReactElement }) {
   return (
-    <div className="rounded-2xl bg-white/80 dark:bg-slate-900/50 backdrop-blur-sm p-6 shadow-lg shadow-slate-200/20 dark:shadow-slate-900/30 border border-slate-200/50 dark:border-slate-700/50">
+    <div className="rounded-2xl border border-slate-200/50 bg-white/80 p-3 shadow-lg shadow-slate-200/20 backdrop-blur-sm dark:border-slate-700/50 dark:bg-slate-900/50 dark:shadow-slate-900/30 sm:p-6">
       <h2 className="text-lg font-semibold mb-4 text-slate-900 dark:text-white">{title}</h2>
       <div className="transition-transform duration-300 hover:scale-[1.02]">
         <ResponsiveContainer width="100%" height={250}>
