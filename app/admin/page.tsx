@@ -71,6 +71,15 @@ type Order = {
   raw?: RawOrder;
 };
 
+type AdminStats = {
+  total_orders: number;
+  in_progress: number;
+  completed: number;
+  revenue: number;
+  active_riders: number;
+  total_users: number;
+};
+
 type RiderLocation = {
   id?: number;
   rider?: string | number | null;
@@ -276,6 +285,9 @@ export default function AdminPage(): React.ReactElement {
   const [scheduledOrders, setScheduledOrders] = useState<Order[]>([]);
   const [scheduledOrdersLoading, setScheduledOrdersLoading] = useState(true);
   const [scheduledOrdersError, setScheduledOrdersError] = useState('');
+  const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
+  const [adminStatsLoading, setAdminStatsLoading] = useState(true);
+  const [adminStatsError, setAdminStatsError] = useState('');
   const [ordersPageLoading, setOrdersPageLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [reachedEndOfOrders, setReachedEndOfOrders] = useState(false);
@@ -485,6 +497,39 @@ export default function AdminPage(): React.ReactElement {
     }
   }, []);
 
+  const fetchAdminStats = useCallback(async () => {
+    setAdminStatsLoading(true);
+    setAdminStatsError('');
+    try {
+      const response: unknown = await client.get('/orders/admin-stats/');
+      if (!response || typeof response !== 'object') {
+        throw new Error('The admin stats API returned an invalid response.');
+      }
+
+      const stats = response as Record<string, unknown>;
+      const fields: Array<keyof AdminStats> = [
+        'total_orders',
+        'in_progress',
+        'completed',
+        'revenue',
+        'active_riders',
+        'total_users',
+      ];
+      if (!fields.every((field) => (
+        typeof stats[field] === 'number' && Number.isFinite(stats[field])
+      ))) {
+        throw new Error('The admin stats API returned invalid totals.');
+      }
+
+      setAdminStats(stats as AdminStats);
+    } catch (loadError) {
+      console.error('Unable to load admin order statistics.', loadError);
+      setAdminStatsError(loadError instanceof Error ? loadError.message : 'Unable to load admin statistics.');
+    } finally {
+      setAdminStatsLoading(false);
+    }
+  }, []);
+
   // Progressive loading: Load 5 → 10 → 15 → 20 with delays
   const startProgressiveLoad = useCallback(() => {
     // Clear any pending timeouts
@@ -606,7 +651,8 @@ export default function AdminPage(): React.ReactElement {
     const visibleLimit = Math.max(progressiveLoadedCount, allOrders.length, 20);
     void fetchOrdersWithLimit(visibleLimit);
     void fetchScheduledOrders();
-  }, [activeTab, allOrders.length, fetchOrdersWithLimit, fetchScheduledOrders, progressiveLoadedCount]);
+    void fetchAdminStats();
+  }, [activeTab, allOrders.length, fetchAdminStats, fetchOrdersWithLimit, fetchScheduledOrders, progressiveLoadedCount]);
 
   useOrderEvents(refreshVisibleOrders, activeTab === 'orders');
 
@@ -871,6 +917,8 @@ export default function AdminPage(): React.ReactElement {
           }),
 
           fetchScheduledOrders(),
+
+          fetchAdminStats(),
           
           // Step 2: Load locations in parallel (for rider tracking)
           dispatch(fetchLocations()).unwrap().catch(() => {
@@ -888,7 +936,7 @@ export default function AdminPage(): React.ReactElement {
     };
 
     loadInitialData();
-  }, [dispatch, fetchOrdersPage, fetchScheduledOrders]);
+  }, [dispatch, fetchAdminStats, fetchOrdersPage, fetchScheduledOrders]);
 
   // Lazy load other tabs when clicked
   useEffect(() => {
@@ -919,21 +967,6 @@ export default function AdminPage(): React.ReactElement {
     if (activeTab === 'analytics') void loadWasherWallets();
   }, [activeTab, loadWasherWallets]);
 
-  // Derived metrics - memoized to avoid recalculation
-  const metrics = useMemo(() => {
-    return {
-      totalOrders: (totalOrdersCount || cartOrders.length) + scheduledOrders.length,
-      completed: displayOrders.filter((o) => String(o.status ?? "").toLowerCase() === "delivered").length,
-      inProgress: displayOrders.filter((o) => String(o.status ?? "").toLowerCase() !== "delivered").length,
-      totalRevenue: displayOrders.reduce((sum, o) => {
-        const price = Number(o.price ?? 0);
-        return sum + (isNaN(price) ? 0 : price);
-      }, 0),
-    };
-  }, [cartOrders.length, displayOrders, scheduledOrders.length, totalOrdersCount]);
-  
-  const { totalOrders, completed, inProgress, totalRevenue } = metrics;
-
   // Latest location per rider - memoized to avoid recalculation
   const { latestLocationByRider, riderCount } = useMemo(() => {
     const map = new Map<string, RiderLocation>();
@@ -962,7 +995,7 @@ export default function AdminPage(): React.ReactElement {
 
   const refreshAll = async () => {
     // Reset orders to first page and refresh from API
-    await Promise.all([fetchOrdersPage(1), fetchScheduledOrders()]);
+    await Promise.all([fetchOrdersPage(1), fetchScheduledOrders(), fetchAdminStats()]);
     setOrdersPage(1);
     dispatch(fetchLocations());
     dispatch(fetchUsers());
@@ -1319,13 +1352,19 @@ export default function AdminPage(): React.ReactElement {
         {/* Summary - Only show for Orders tab */}
         {activeTab === 'orders' && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-          <StatCard icon={<Users />} label="Total Orders" value={String(totalOrders)} />
-          <StatCard icon={<Loader2 />} label="In Progress" value={String(inProgress)} />
-          <StatCard icon={<CheckCircle />} label="Completed" value={String(completed)} />
-          <StatCard icon={<DollarSign />} label="Revenue" value={`KSh ${totalRevenue.toLocaleString()}`} />
-          <StatCard icon={<Truck />} label="Active Riders" value={String(new Set(orders.map(o => o.rider)).size)} />
-          <StatCard icon={<Users />} label="Total Users" value={String(users.length)} />
+          <StatCard icon={<Users />} label="Total Orders" value={adminStats ? String(adminStats.total_orders) : adminStatsLoading ? '…' : '—'} />
+          <StatCard icon={<Loader2 />} label="In Progress" value={adminStats ? String(adminStats.in_progress) : adminStatsLoading ? '…' : '—'} />
+          <StatCard icon={<CheckCircle />} label="Completed" value={adminStats ? String(adminStats.completed) : adminStatsLoading ? '…' : '—'} />
+          <StatCard icon={<DollarSign />} label="Revenue" value={adminStats ? `KSh ${adminStats.revenue.toLocaleString()}` : adminStatsLoading ? '…' : '—'} />
+          <StatCard icon={<Truck />} label="Active Riders" value={adminStats ? String(adminStats.active_riders) : adminStatsLoading ? '…' : '—'} />
+          <StatCard icon={<Users />} label="Total Users" value={adminStats ? String(adminStats.total_users) : adminStatsLoading ? '…' : '—'} />
         </div>
+        )}
+        {activeTab === 'orders' && adminStatsError && (
+          <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            Admin statistics error: {adminStatsError}
+          </div>
         )}
         {activeTab === 'orders' && scheduledOrdersError && (
           <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
