@@ -67,6 +67,7 @@ type Order = {
   status?: string;
   rider?: string | null;
   washer?: Record<string, any> | null;
+  is_scheduled?: boolean;
   raw?: RawOrder;
 };
 
@@ -272,6 +273,9 @@ export default function AdminPage(): React.ReactElement {
   const [ordersPage, setOrdersPage] = useState(1);
   const [totalOrdersCount, setTotalOrdersCount] = useState(0);
   const [allOrders, setAllOrders] = useState<Order[]>([]);
+  const [scheduledOrders, setScheduledOrders] = useState<Order[]>([]);
+  const [scheduledOrdersLoading, setScheduledOrdersLoading] = useState(true);
+  const [scheduledOrdersError, setScheduledOrdersError] = useState('');
   const [ordersPageLoading, setOrdersPageLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [reachedEndOfOrders, setReachedEndOfOrders] = useState(false);
@@ -421,6 +425,66 @@ export default function AdminPage(): React.ReactElement {
     }
   }, []);
 
+  const fetchScheduledOrders = useCallback(async () => {
+    setScheduledOrdersLoading(true);
+    setScheduledOrdersError('');
+    try {
+      const response: unknown = await client.get('/orders/scheduled/');
+      if (!Array.isArray(response)) {
+        throw new Error('The schedule API returned an invalid response.');
+      }
+
+      const transformedOrders: Order[] = response.map((entry: any) => {
+        if (
+          typeof entry.id !== 'number'
+          || typeof entry.order_code !== 'string'
+          || typeof entry.date !== 'string'
+          || typeof entry.time !== 'string'
+        ) {
+          throw new Error('The schedule API returned an invalid order.');
+        }
+
+        const customer = typeof entry.customer === 'string' ? entry.customer : '';
+        const paidAmount = entry.rider_amount_paid;
+        const amount = paidAmount !== null && paidAmount !== undefined
+          ? paidAmount
+          : entry.estimated_total ?? 0;
+        const nameParts = customer.trim().split(/\s+/);
+        const raw: RawOrder = {
+          schedule_entry: true,
+          title: entry.title ?? '',
+          is_paid: paidAmount !== null && paidAmount !== undefined,
+          user: {
+            username: customer,
+            first_name: nameParts[0] ?? '',
+            last_name: nameParts.slice(1).join(' '),
+            phone: entry.phone ?? '',
+            location: entry.location ?? '',
+          },
+        };
+
+        return {
+          id: -entry.id,
+          code: entry.order_code,
+          created_at: `${entry.date}T${entry.time}`,
+          price: amount,
+          status: entry.completed ? 'delivered' : 'scheduled',
+          rider: null,
+          washer: null,
+          is_scheduled: true,
+          raw,
+        };
+      });
+
+      setScheduledOrders(transformedOrders);
+    } catch (loadError) {
+      console.error('Unable to load scheduled orders for admin.', loadError);
+      setScheduledOrdersError(loadError instanceof Error ? loadError.message : 'Unable to load scheduled orders.');
+    } finally {
+      setScheduledOrdersLoading(false);
+    }
+  }, []);
+
   // Progressive loading: Load 5 → 10 → 15 → 20 with delays
   const startProgressiveLoad = useCallback(() => {
     // Clear any pending timeouts
@@ -533,13 +597,16 @@ export default function AdminPage(): React.ReactElement {
   }, [ordersPage, totalPages, fetchOrdersPage]);
 
   // Display orders: use paginated orders if available, fallback to Redux orders
-  const displayOrders = allOrders.length > 0 ? allOrders : orders;
+  const cartOrders = allOrders.length > 0 ? allOrders : orders;
+  const displayOrders = [...scheduledOrders, ...cartOrders];
+  const scheduledOrderCodes = new Set(scheduledOrders.map((order) => order.code));
 
   const refreshVisibleOrders = useCallback(() => {
     if (activeTab !== 'orders') return;
     const visibleLimit = Math.max(progressiveLoadedCount, allOrders.length, 20);
     void fetchOrdersWithLimit(visibleLimit);
-  }, [activeTab, allOrders.length, fetchOrdersWithLimit, progressiveLoadedCount]);
+    void fetchScheduledOrders();
+  }, [activeTab, allOrders.length, fetchOrdersWithLimit, fetchScheduledOrders, progressiveLoadedCount]);
 
   useOrderEvents(refreshVisibleOrders, activeTab === 'orders');
 
@@ -802,6 +869,8 @@ export default function AdminPage(): React.ReactElement {
             setOrdersPage(1);
             loadedTabsRef.current.add('orders');
           }),
+
+          fetchScheduledOrders(),
           
           // Step 2: Load locations in parallel (for rider tracking)
           dispatch(fetchLocations()).unwrap().catch(() => {
@@ -819,7 +888,7 @@ export default function AdminPage(): React.ReactElement {
     };
 
     loadInitialData();
-  }, [dispatch, fetchOrdersPage]);
+  }, [dispatch, fetchOrdersPage, fetchScheduledOrders]);
 
   // Lazy load other tabs when clicked
   useEffect(() => {
@@ -853,7 +922,7 @@ export default function AdminPage(): React.ReactElement {
   // Derived metrics - memoized to avoid recalculation
   const metrics = useMemo(() => {
     return {
-      totalOrders: totalOrdersCount || displayOrders.length,
+      totalOrders: (totalOrdersCount || cartOrders.length) + scheduledOrders.length,
       completed: displayOrders.filter((o) => String(o.status ?? "").toLowerCase() === "delivered").length,
       inProgress: displayOrders.filter((o) => String(o.status ?? "").toLowerCase() !== "delivered").length,
       totalRevenue: displayOrders.reduce((sum, o) => {
@@ -861,7 +930,7 @@ export default function AdminPage(): React.ReactElement {
         return sum + (isNaN(price) ? 0 : price);
       }, 0),
     };
-  }, [totalOrdersCount, displayOrders]);
+  }, [cartOrders.length, displayOrders, scheduledOrders.length, totalOrdersCount]);
   
   const { totalOrders, completed, inProgress, totalRevenue } = metrics;
 
@@ -893,7 +962,7 @@ export default function AdminPage(): React.ReactElement {
 
   const refreshAll = async () => {
     // Reset orders to first page and refresh from API
-    await fetchOrdersPage(1);
+    await Promise.all([fetchOrdersPage(1), fetchScheduledOrders()]);
     setOrdersPage(1);
     dispatch(fetchLocations());
     dispatch(fetchUsers());
@@ -1258,6 +1327,12 @@ export default function AdminPage(): React.ReactElement {
           <StatCard icon={<Users />} label="Total Users" value={String(users.length)} />
         </div>
         )}
+        {activeTab === 'orders' && scheduledOrdersError && (
+          <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            Scheduled orders error: {scheduledOrdersError}
+          </div>
+        )}
 
         {/* Recent Orders - Orders Tab */}
         {activeTab === 'orders' && (
@@ -1355,7 +1430,9 @@ export default function AdminPage(): React.ReactElement {
             </div>
 
             {/* Show skeleton loader while orders are loading and no orders are displayed yet */}
-            {(ordersLoading || ordersPageLoading) && allOrders.length === 0 && (
+            {(ordersLoading || ordersPageLoading || scheduledOrdersLoading)
+              && allOrders.length === 0
+              && scheduledOrders.length === 0 && (
               <div className="space-y-3">
                 <div className="h-12 bg-slate-200 dark:bg-slate-700 rounded-lg animate-pulse"></div>
                 {[...Array(5)].map((_, i) => (
@@ -1365,7 +1442,9 @@ export default function AdminPage(): React.ReactElement {
             )}
 
             {/* Show table when orders are loaded or loading is done */}
-            {!(ordersLoading || ordersPageLoading) || allOrders.length > 0 ? (
+            {!(ordersLoading || ordersPageLoading || scheduledOrdersLoading)
+              || allOrders.length > 0
+              || scheduledOrders.length > 0 ? (
             <div ref={tableScrollRef} className="overflow-x-auto overflow-y-auto max-h-[600px] scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100 dark:scrollbar-thumb-gray-600 dark:scrollbar-track-gray-800">
               <table className="min-w-full text-sm divide-y divide-slate-200/50 dark:divide-slate-800/50">
                 <thead className="sticky top-0 text-slate-600 dark:text-slate-400 bg-white/50 dark:bg-slate-900/50 z-10">
@@ -1386,11 +1465,17 @@ export default function AdminPage(): React.ReactElement {
                 </thead>
                 <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/50">
                   {filteredOrders.slice(0, 100).map((o) => (
-                    <tr key={o.id ?? o.code} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors duration-150">
+                    <tr key={o.code ?? o.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors duration-150">
                       <td className="py-3 px-4 font-mono text-indigo-600 dark:text-indigo-400">
-                        <Link href={`/admin/order/${o.code}`} className="hover:underline">
-                          {o.code}
-                        </Link>
+                        {scheduledOrderCodes.has(o.code) ? (
+                          <Link href={`/schedule/order/${encodeURIComponent(o.code ?? '')}`} className="hover:underline">
+                            {o.code}
+                          </Link>
+                        ) : (
+                          <Link href={`/admin/order/${o.code}`} className="hover:underline">
+                            {o.code}
+                          </Link>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${getStatusColorClass(o.status)}`}>
@@ -1410,13 +1495,14 @@ export default function AdminPage(): React.ReactElement {
                       <td className="py-3 px-4">{o.raw?.user?.phone || "—"}</td>
                       <td className="py-3 px-4">{o.raw?.user?.location || "—"}</td>
                       <td className="py-3 px-4">
-                        <LaundryAssignmentButton
-                          order={o}
-                          onAssign={handleLaundryAssignment}
-                        />
+                        {scheduledOrderCodes.has(o.code)
+                          ? <span>{o.raw?.title || 'Scheduled job'}</span>
+                          : <LaundryAssignmentButton order={o} onAssign={handleLaundryAssignment} />}
                       </td>
                       <td className="py-3 px-4">
-                        {o.rider ? (
+                        {scheduledOrderCodes.has(o.code) ? (
+                          <span className="text-slate-500">—</span>
+                        ) : o.rider ? (
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-slate-900 dark:text-slate-100">{getRiderName(o.rider)}</span>
                             <span className="text-green-600 dark:text-green-400">✓</span>
@@ -1428,7 +1514,9 @@ export default function AdminPage(): React.ReactElement {
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        {o.raw?.washer ? (
+                        {scheduledOrderCodes.has(o.code) ? (
+                          <span className="text-slate-500">—</span>
+                        ) : o.raw?.washer ? (
                           <span className="font-medium text-slate-900 dark:text-slate-100">
                             {`${o.raw.washer.first_name || ''} ${o.raw.washer.last_name || ''}`.trim() || o.raw.washer.username}
                           </span>
@@ -1450,23 +1538,34 @@ export default function AdminPage(): React.ReactElement {
                       <td className="py-3 px-4 text-right text-slate-500">{o.created_at?.split?.("T")?.[0] ?? "—"}</td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => {
-                              setSelectedOrderForDetails(o);
-                              setStaffDetailsModalOpen(true);
-                            }}
-                            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-                            title="View staff input details"
-                          >
-                            <Eye className="w-5 h-5" />
-                          </button>
-                          <Link
-                            href="/staff/admin"
-                            className="inline-flex items-center rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
-                            title="Open the staff order tools"
-                          >
-                            View as staff
-                          </Link>
+                          {scheduledOrderCodes.has(o.code) ? (
+                            <Link
+                              href={`/schedule/order/${encodeURIComponent(o.code ?? '')}`}
+                              className="inline-flex items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              View schedule
+                            </Link>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setSelectedOrderForDetails(o);
+                                  setStaffDetailsModalOpen(true);
+                                }}
+                                className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                                title="View staff input details"
+                              >
+                                <Eye className="w-5 h-5" />
+                              </button>
+                              <Link
+                                href="/staff/admin"
+                                className="inline-flex items-center rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+                                title="Open the staff order tools"
+                              >
+                                View as staff
+                              </Link>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
