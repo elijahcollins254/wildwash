@@ -33,6 +33,7 @@ type ScheduledOrder = {
   date: string;
   time: string;
   completed: boolean;
+  rider_amount_paid: number | string | null;
   reference: string;
 };
 
@@ -142,6 +143,9 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     && /^\d{4}-\d{2}-\d{2}$/.test(order.date)
     && typeof order.time === 'string'
     && typeof order.completed === 'boolean'
+    && (typeof order.rider_amount_paid === 'number'
+      || typeof order.rider_amount_paid === 'string'
+      || order.rider_amount_paid === null)
     && typeof order.reference === 'string';
 }
 
@@ -298,6 +302,9 @@ function RiderScheduleContent() {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [error, setError] = useState('');
   const [mapError, setMapError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [paymentAmounts, setPaymentAmounts] = useState<Record<number, string>>({});
+  const [completingId, setCompletingId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -567,6 +574,35 @@ function RiderScheduleContent() {
     setActiveTab('orders');
   }, [stopNavigation]);
 
+  const completeJob = async (order: ScheduledOrder) => {
+    const rawAmount = paymentAmounts[order.id]?.trim() ?? '';
+    const amount = Number(rawAmount);
+    if (!rawAmount || !Number.isFinite(amount) || amount < 0) {
+      setError('Enter the amount paid for this job.');
+      setSuccess('');
+      return;
+    }
+
+    setCompletingId(order.id);
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await client.patch(`/orders/scheduled/${order.id}/`, {
+        completed: true,
+        rider_amount_paid: amount.toFixed(2),
+      }) as ScheduledOrder;
+      setOrders((current) => current.map((entry) => (
+        entry.id === order.id ? { ...entry, ...updated } : entry
+      )));
+      setSuccess(`Job completed. Payment recorded: KES ${amount.toLocaleString()}.`);
+    } catch (completeError) {
+      console.error('Unable to complete rider job.', completeError);
+      setError(completeError instanceof Error ? completeError.message : 'Unable to complete this job.');
+    } finally {
+      setCompletingId(null);
+    }
+  };
+
   const recenterMap = useCallback(async () => {
     const position = riderPosition ?? await getRiderLocation();
     const map = mapRef.current;
@@ -789,6 +825,7 @@ function RiderScheduleContent() {
         </nav>}
 
         {activeTab === 'orders' && !navigationActive && error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+        {activeTab === 'orders' && !navigationActive && success && <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{success}</p>}
 
         {activeTab === 'orders' ? (
           <section id="rider-schedule-panel-orders" role="tabpanel" aria-labelledby="rider-schedule-tab-orders">
@@ -840,6 +877,47 @@ function RiderScheduleContent() {
                           <p className="mt-2 flex items-start gap-1.5 text-sm text-slate-600 dark:text-slate-300">
                             <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
                             {order.location || `${order.location_latitude}, ${order.location_longitude}`}
+                          </p>
+                        )}
+                        {!order.completed && (
+                          <form
+                            className="mt-3 flex max-w-md flex-wrap items-end gap-2"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void completeJob(order);
+                            }}
+                          >
+                            <label className="min-w-[180px] flex-1 text-xs font-semibold text-slate-600 dark:text-slate-300" htmlFor={`rider-payment-${order.id}`}>
+                              Amount paid (KES)
+                              <input
+                                id={`rider-payment-${order.id}`}
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="0.01"
+                                required
+                                value={paymentAmounts[order.id] ?? ''}
+                                onChange={(event) => setPaymentAmounts((current) => ({
+                                  ...current,
+                                  [order.id]: event.target.value,
+                                }))}
+                                placeholder="0.00"
+                                className="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                              />
+                            </label>
+                            <button
+                              type="submit"
+                              disabled={completingId === order.id}
+                              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {completingId === order.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                              Complete job
+                            </button>
+                          </form>
+                        )}
+                        {order.completed && order.rider_amount_paid !== null && (
+                          <p className="mt-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                            Paid: KES {Number(order.rider_amount_paid).toLocaleString()}
                           </p>
                         )}
                       </div>
@@ -941,6 +1019,8 @@ function RiderScheduleContent() {
                 </>
               )}
               <aside className={navigationActive ? 'hidden' : 'pointer-events-auto absolute inset-x-0 bottom-0 z-10 max-h-[58dvh] overflow-y-auto rounded-t-3xl border-t border-white/70 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl backdrop-blur dark:border-slate-700 dark:bg-slate-950/95 lg:bottom-4 lg:left-4 lg:right-auto lg:top-20 lg:max-h-none lg:w-[390px] lg:rounded-3xl lg:border lg:p-5'}>
+                {error && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+                {success && <p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{success}</p>}
                 <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                   <p className="mb-3 text-xs font-bold uppercase tracking-widest text-red-600 dark:text-red-400">Your next stop</p>
                   <label htmlFor="rider-route-order" className="mb-2 block text-sm font-semibold">Choose an assigned order</label>
@@ -961,6 +1041,46 @@ function RiderScheduleContent() {
                       <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{selectedOrder.location || (selectedOrder.location_latitude !== null ? 'Customer map pin' : 'No address saved')}</p>
                       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{formatDay(selectedOrder.date)} · {selectedOrder.time.slice(0, 5)}{selectedOrder.customer ? ` · ${selectedOrder.customer}` : ''}</p>
                       {selectedOrder.phone && <a href={`tel:${selectedOrder.phone.replace(/[^\d+]/g, '')}`} className="mt-2 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-blue-700 dark:text-blue-300"><Phone className="h-4 w-4" /> Call customer</a>}
+                      {!selectedOrder.completed ? (
+                        <form
+                          className="mt-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void completeJob(selectedOrder);
+                          }}
+                        >
+                          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300" htmlFor={`rider-map-payment-${selectedOrder.id}`}>
+                            Amount paid (KES)
+                            <input
+                              id={`rider-map-payment-${selectedOrder.id}`}
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="0.01"
+                              required
+                              value={paymentAmounts[selectedOrder.id] ?? ''}
+                              onChange={(event) => setPaymentAmounts((current) => ({
+                                ...current,
+                                [selectedOrder.id]: event.target.value,
+                              }))}
+                              placeholder="0.00"
+                              className="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={completingId === selectedOrder.id}
+                            className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {completingId === selectedOrder.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                            Complete job
+                          </button>
+                        </form>
+                      ) : selectedOrder.rider_amount_paid !== null && (
+                        <p className="mt-3 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                          Paid: KES {Number(selectedOrder.rider_amount_paid).toLocaleString()}
+                        </p>
+                      )}
                     </div>
                   )}
                   <button
