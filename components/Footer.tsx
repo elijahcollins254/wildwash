@@ -5,11 +5,17 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@/redux/store';
 import { getStaffDashboardPath } from '@/lib/staffRoutes';
+import { hasUserRole } from '@/lib/userRoles';
 import { Handshake } from 'lucide-react';
 
 export default function Footer() {
   const user = useSelector((state: RootState) => state.auth.user);
   const staffDashboardPath = getStaffDashboardPath(user?.role, user?.staff_type, user?.roles);
+  const isStaff = user?.is_staff === true
+    || user?.is_superuser === true
+    || ['admin', 'staff', 'washer', 'folder', 'fumigator', 'rider'].some((role) =>
+      hasUserRole(user?.role, user?.roles, role)
+    );
 
   return (
     <footer className="bg-white dark:bg-[#071025] border-t border-slate-200 dark:border-slate-800">
@@ -35,9 +41,10 @@ export default function Footer() {
               <Handshake size={18} aria-hidden="true" />
               Become A Partner
             </Link>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap justify-center gap-4">
               <Link href="/about" className="hover:underline">About</Link>
               <Link href="/contact" className="hover:underline">Contact</Link>
+              {isStaff && <Link href="/employee-handbook" className="hover:underline">Employee Handbook</Link>}
               <Link href="/terms-of-service" className="hover:underline">Terms of Service</Link>
               <Link href="/privacy" className="hover:underline">Privacy</Link>
               <Link href="/delete-account" className="hover:underline">Request data or account deletion</Link>
