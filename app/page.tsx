@@ -471,7 +471,7 @@ export default function HomePage() {
 
   const renderServiceCard = (service: ServiceWithUI) => (
     <article key={service.id} className="group min-w-0">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-slate-200 shadow-sm ring-1 ring-slate-900/5 transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lg dark:bg-slate-900 dark:ring-white/10">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-none bg-slate-200 shadow-sm ring-1 ring-slate-900/5 transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lg dark:bg-slate-900 dark:ring-white/10">
         <Link href={`/services/${service.id}`} className="absolute inset-0 block">
           {service.image_url ? (
             <StableImage
@@ -771,11 +771,11 @@ export default function HomePage() {
 
         {/* Services grid */}
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4">
             {[...Array(8)].map((_, i) => (
               <div
                 key={i}
-                className="bg-slate-100 dark:bg-slate-900 rounded-2xl h-64 animate-pulse"
+                className="h-64 rounded-none bg-slate-100 animate-pulse dark:bg-slate-900"
                 style={{ animationDelay: `${i * 0.05}s` }}
               />
             ))}
@@ -794,14 +794,14 @@ export default function HomePage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4">
               {filteredServices
                 .slice(0, hasActiveFilters ? filteredServices.length : serviceColumns)
                 .map(renderServiceCard)}
               {!hasActiveFilters && promoAndOffers}
             </div>
             {!hasActiveFilters && filteredServices.length > serviceColumns && (
-              <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+              <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3 lg:grid-cols-4">
                 {filteredServices.slice(serviceColumns).map(renderServiceCard)}
               </div>
             )}
