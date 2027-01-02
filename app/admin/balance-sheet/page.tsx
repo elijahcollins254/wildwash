@@ -98,6 +98,7 @@ function BalanceSheetContent() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showNewReport, setShowNewReport] = useState(false);
+  const [showItemForm, setShowItemForm] = useState(false);
   const [newReportDate, setNewReportDate] = useState(dateToday());
   const [newReportNotes, setNewReportNotes] = useState('');
   const [itemForm, setItemForm] = useState<ItemForm>(EMPTY_ITEM_FORM);
@@ -149,6 +150,27 @@ function BalanceSheetContent() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  function startNewReport() {
+    setError('');
+    setNotice('');
+    setShowNewReport(true);
+  }
+
+  function startNewItem() {
+    setEditingItemId(null);
+    setItemForm(EMPTY_ITEM_FORM);
+    setError('');
+    setNotice('');
+    setShowItemForm(true);
+  }
+
+  function closeItemForm() {
+    setShowItemForm(false);
+    setEditingItemId(null);
+    setItemForm(EMPTY_ITEM_FORM);
+    setError('');
+  }
 
   useEffect(() => {
     let active = true;
@@ -231,6 +253,7 @@ function BalanceSheetContent() {
         : [...current, saved]);
       setItemForm(EMPTY_ITEM_FORM);
       setEditingItemId(null);
+      setShowItemForm(false);
       setNotice(editingItemId ? 'Balance-sheet item updated.' : 'Balance-sheet item added.');
     } catch (saveError) {
       console.error('Unable to save balance-sheet item.', saveError);
@@ -251,6 +274,7 @@ function BalanceSheetContent() {
       if (editingItemId === item.id) {
         setEditingItemId(null);
         setItemForm(EMPTY_ITEM_FORM);
+        setShowItemForm(false);
       }
       setNotice('Balance-sheet item removed.');
     } catch (deleteError) {
@@ -270,7 +294,9 @@ function BalanceSheetContent() {
       amount: item.amount,
       notes: item.notes,
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setError('');
+    setNotice('');
+    setShowItemForm(true);
   }
 
   function downloadCsv() {
@@ -382,8 +408,13 @@ function BalanceSheetContent() {
                 <Printer className="h-4 w-4" /> Print / Save PDF
               </button>
             </>}
-            <button type="button" onClick={() => setShowNewReport((value) => !value)} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
-              <Plus className="h-4 w-4" /> New report
+            {activeReport && (
+              <button type="button" onClick={startNewItem} aria-label="Add balance-sheet item" title="Add balance-sheet item" className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white hover:bg-red-700">
+                <Plus className="h-5 w-5" />
+              </button>
+            )}
+            <button type="button" onClick={startNewReport} aria-label="Create new balance-sheet report" title="Create new report" className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white hover:bg-red-700">
+              <Plus className="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -396,22 +427,34 @@ function BalanceSheetContent() {
           </p>
         </header>
 
-        {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+        {error && !showNewReport && !showItemForm && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
         {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</div>}
 
         {showNewReport && (
-          <form onSubmit={createReport} className="mb-5 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-[1fr_2fr_auto_auto] print:hidden">
-            <label className="text-sm font-medium">
-              As of date
-              <input required type="date" value={newReportDate} onChange={(event) => setNewReportDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-            </label>
-            <label className="text-sm font-medium">
-              Report notes (optional)
-              <input value={newReportNotes} onChange={(event) => setNewReportNotes(event.target.value)} maxLength={2000} placeholder="e.g. Financial year-end position" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-            </label>
-            <button disabled={saving} className="self-end rounded-lg bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{saving ? 'Creating…' : 'Create report'}</button>
-            <button type="button" onClick={() => setShowNewReport(false)} className="self-end rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700">Cancel</button>
-          </form>
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4 print:hidden">
+            <form onSubmit={createReport} role="dialog" aria-modal="true" aria-labelledby="new-report-title" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-w-2xl sm:rounded-2xl sm:p-6">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 id="new-report-title" className="text-lg font-bold">New balance-sheet report</h2>
+                <button type="button" onClick={() => { setShowNewReport(false); setError(''); }} aria-label="Close new report form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-medium">
+                  As of date
+                  <input required type="date" value={newReportDate} onChange={(event) => setNewReportDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                </label>
+                <label className="text-sm font-medium">
+                  Report notes (optional)
+                  <input value={newReportNotes} onChange={(event) => setNewReportNotes(event.target.value)} maxLength={2000} placeholder="e.g. Financial year-end position" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                </label>
+              </div>
+              <div className="mt-5 flex justify-end">
+                <button disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{saving ? 'Creating…' : 'Create report'}</button>
+              </div>
+            </form>
+          </div>
         )}
 
         {reports.length > 0 && (
@@ -430,9 +473,6 @@ function BalanceSheetContent() {
             <FileText className="mx-auto h-10 w-10 text-slate-400" />
             <h2 className="mt-3 text-lg font-bold">Start a balance-sheet report</h2>
             <p className="mt-1 text-sm text-slate-500">Create a dated report, then add accounts under assets, liabilities, and equity.</p>
-            <button type="button" onClick={() => setShowNewReport(true)} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 font-semibold text-white">
-              <Plus className="h-4 w-4" /> Create first report
-            </button>
           </div>
         ) : (
           <>
@@ -457,43 +497,53 @@ function BalanceSheetContent() {
               </div>
             </section>
 
-            <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 print:hidden">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold">{editingItemId ? 'Edit balance-sheet item' : 'Add balance-sheet item'}</h2>
-                  <p className="mt-1 text-xs text-slate-500">Enter individual balances; negative amounts are supported for contra-accounts or negative equity.</p>
-                </div>
-                {editingItemId && <button type="button" onClick={() => { setEditingItemId(null); setItemForm(EMPTY_ITEM_FORM); }} className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-red-600"><X className="h-4 w-4" /> Cancel edit</button>}
+            {showItemForm && (
+              <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4 print:hidden">
+                <form onSubmit={saveItem} role="dialog" aria-modal="true" aria-labelledby="balance-item-title" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-w-3xl sm:rounded-2xl sm:p-6">
+                  <div className="mb-4 flex items-start justify-between gap-3">
+                    <div>
+                      <h2 id="balance-item-title" className="text-lg font-bold">{editingItemId ? 'Edit balance-sheet item' : 'Add balance-sheet item'}</h2>
+                      <p className="mt-1 text-xs text-slate-500">Enter individual balances; negative amounts are supported for contra-accounts or negative equity.</p>
+                    </div>
+                    <button type="button" onClick={closeItemForm} aria-label="Close balance-sheet item form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                  {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm font-medium">
+                      Side
+                      <select value={itemForm.side} onChange={(event) => setItemForm((current) => ({ ...current, side: event.target.value as AccountSide }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
+                        <option value="asset">Assets</option><option value="liability">Liabilities</option><option value="equity">Equity</option>
+                      </select>
+                    </label>
+                    <label className="text-sm font-medium">
+                      Group / category
+                      <input value={itemForm.group} onChange={(event) => setItemForm((current) => ({ ...current, group: event.target.value }))} maxLength={100} placeholder="Cash, current assets, loans…" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                    <label className="text-sm font-medium sm:col-span-2">
+                      Account / item
+                      <input required value={itemForm.name} onChange={(event) => setItemForm((current) => ({ ...current, name: event.target.value }))} maxLength={150} placeholder="Cash in bank, equipment, loan payable…" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                    <label className="text-sm font-medium">
+                      Amount (KES)
+                      <input required type="number" step="0.01" value={itemForm.amount} onChange={(event) => setItemForm((current) => ({ ...current, amount: event.target.value }))} placeholder="0.00" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                    <label className="text-sm font-medium">
+                      Notes (optional)
+                      <input value={itemForm.notes} onChange={(event) => setItemForm((current) => ({ ...current, notes: event.target.value }))} maxLength={255} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                    </label>
+                  </div>
+                  <div className="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={closeItemForm} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-700">Cancel</button>
+                    <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
+                      {editingItemId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                      {saving ? 'Saving…' : editingItemId ? 'Save changes' : 'Add item'}
+                    </button>
+                  </div>
+                </form>
               </div>
-              <form onSubmit={saveItem} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                <label className="text-sm font-medium">
-                  Side
-                  <select value={itemForm.side} onChange={(event) => setItemForm((current) => ({ ...current, side: event.target.value as AccountSide }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
-                    <option value="asset">Assets</option><option value="liability">Liabilities</option><option value="equity">Equity</option>
-                  </select>
-                </label>
-                <label className="text-sm font-medium">
-                  Group / category
-                  <input value={itemForm.group} onChange={(event) => setItemForm((current) => ({ ...current, group: event.target.value }))} maxLength={100} placeholder="Cash, current assets, loans…" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-                </label>
-                <label className="text-sm font-medium sm:col-span-2">
-                  Account / item
-                  <input required value={itemForm.name} onChange={(event) => setItemForm((current) => ({ ...current, name: event.target.value }))} maxLength={150} placeholder="Cash in bank, equipment, loan payable…" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-                </label>
-                <label className="text-sm font-medium">
-                  Amount (KES)
-                  <input required type="number" step="0.01" value={itemForm.amount} onChange={(event) => setItemForm((current) => ({ ...current, amount: event.target.value }))} placeholder="0.00" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-                </label>
-                <label className="text-sm font-medium">
-                  Notes (optional)
-                  <input value={itemForm.notes} onChange={(event) => setItemForm((current) => ({ ...current, notes: event.target.value }))} maxLength={255} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
-                </label>
-                <button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-50 lg:col-span-6">
-                  {editingItemId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                  {saving ? 'Saving…' : editingItemId ? 'Save changes' : 'Add item'}
-                </button>
-              </form>
-            </section>
+            )}
 
             <div className="grid gap-5 lg:grid-cols-2 print:grid-cols-2">
               {renderSide('asset')}

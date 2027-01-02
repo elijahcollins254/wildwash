@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCheck, ListTodo, Search, Settings2 } from "lucide-react";
+import { CheckCheck, ListTodo, Plus, Search, Settings2 } from "lucide-react";
 import CategoryManager from "./CategoryManager";
 import TodoComposer, { type NewTodoInput } from "./TodoComposer";
 import TodoList from "./TodoList";
@@ -37,6 +37,7 @@ export default function TodoPage() {
   const [manageCategories, setManageCategories] = useState(false);
   const [today, setToday] = useState("");
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
+  const [showTodoForm, setShowTodoForm] = useState(false);
 
   useEffect(() => {
     const updateToday = () => setToday(localDateString());
@@ -128,6 +129,7 @@ export default function TodoPage() {
     setView(input.scope);
     setCategoryId("");
     setSearch("");
+    setShowTodoForm(false);
   }
 
   function updateTodo(todoId: string, input: NewTodoInput) {
@@ -145,6 +147,22 @@ export default function TodoPage() {
       }),
     }));
     setEditingTodo(null);
+    setShowTodoForm(false);
+  }
+
+  function openTodoForm() {
+    setEditingTodo(null);
+    setShowTodoForm(true);
+  }
+
+  function closeTodoForm() {
+    setEditingTodo(null);
+    setShowTodoForm(false);
+  }
+
+  function editTodo(todo: Todo) {
+    setEditingTodo(todo);
+    setShowTodoForm(true);
   }
 
   function toggleTodo(todo: Todo) {
@@ -239,16 +257,6 @@ export default function TodoPage() {
           </p>
         )}
 
-        {loaded && data && (
-          <TodoComposer
-            categories={categories}
-            editingTodo={editingTodo}
-            onAdd={addTodo}
-            onUpdate={updateTodo}
-            onCancelEdit={() => setEditingTodo(null)}
-          />
-        )}
-
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label="Task views" className="flex gap-1 overflow-x-auto">
             {taskViews.map((item) => (
@@ -292,8 +300,32 @@ export default function TodoPage() {
               <Settings2 size={16} />
               <span className="hidden sm:inline">Areas</span>
             </button>
+            <button
+              type="button"
+              onClick={openTodoForm}
+              aria-label="Add task"
+              title="Add task"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2"
+            >
+              <Plus size={20} />
+            </button>
           </div>
         </div>
+
+        {showTodoForm && loaded && data && (
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="todo-form-title" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-w-xl sm:rounded-2xl">
+              <TodoComposer
+                categories={categories}
+                editingTodo={editingTodo}
+                onAdd={addTodo}
+                onUpdate={updateTodo}
+                onCancelEdit={closeTodoForm}
+                onClose={closeTodoForm}
+              />
+            </div>
+          </div>
+        )}
 
         {manageCategories && loaded && data && (
           <div id="todo-category-manager">
@@ -365,7 +397,7 @@ export default function TodoPage() {
               completedView={view === "completed"}
               search={search}
               onToggle={toggleTodo}
-              onEdit={setEditingTodo}
+              onEdit={editTodo}
               onDelete={deleteTodo}
             />
           )}

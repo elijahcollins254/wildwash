@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, Plus, Save, X } from "lucide-react";
 import type { Priority, Todo, TodoCategory, TodoScope } from "./todoData";
 
@@ -18,14 +18,15 @@ export default function TodoComposer({
   onAdd,
   onUpdate,
   onCancelEdit,
+  onClose,
 }: {
   categories: TodoCategory[];
   editingTodo: Todo | null;
   onAdd: (input: NewTodoInput) => void;
   onUpdate: (todoId: string, input: NewTodoInput) => void;
   onCancelEdit: () => void;
+  onClose: () => void;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "general");
@@ -39,7 +40,6 @@ export default function TodoComposer({
       setCategoryId(editingTodo.categoryId);
       setPriority(editingTodo.priority);
       setScope(editingTodo.scope);
-      formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       document.getElementById("todo-title")?.focus();
     } else {
       setTitle("");
@@ -82,13 +82,28 @@ export default function TodoComposer({
 
   return (
     <form
-      ref={formRef}
       onSubmit={submit}
-      className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"
+      className="p-4 sm:p-6"
     >
-      <label htmlFor="todo-title" className="mb-2 block text-sm font-semibold">
-        {editingTodo ? "Edit task" : "Add a task"}
-      </label>
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <h2 id="todo-form-title" className="text-lg font-bold">
+            {editingTodo ? "Edit task" : "Add a task"}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {editingTodo ? "Update the task details below." : "Choose a daily checklist or a long-term task."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close task form"
+          className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          <X size={20} />
+        </button>
+      </div>
+      <label htmlFor="todo-title" className="sr-only">Task name</label>
       <div className="flex gap-2">
         <input
           id="todo-title"

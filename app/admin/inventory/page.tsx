@@ -246,8 +246,8 @@ function InventoryContent() {
             <Link href="/admin/balance-sheet" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900">
               Balance sheet
             </Link>
-            <button type="button" onClick={startNewAsset} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
-              <Plus className="h-4 w-4" /> Add asset
+            <button type="button" onClick={startNewAsset} aria-label="Add company asset" title="Add company asset" className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white hover:bg-red-700">
+              <Plus className="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -260,7 +260,7 @@ function InventoryContent() {
           </p>
         </header>
 
-        {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
+        {error && !showForm && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
         {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</div>}
 
         <section className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -277,13 +277,15 @@ function InventoryContent() {
         </section>
 
         {showForm && (
-          <form onSubmit={saveAsset} className="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4">
+          <form onSubmit={saveAsset} role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-w-3xl sm:rounded-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">{editingId ? 'Edit company asset' : 'Add a company asset'}</h2>
+              <h2 id="asset-form-title" className="text-lg font-bold">{editingId ? 'Edit company asset' : 'Add a company asset'}</h2>
               <button type="button" onClick={() => { setShowForm(false); setError(''); }} aria-label="Close asset form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</div>}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label className="text-sm font-medium">Asset name
                 <input required maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Commercial washer" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
@@ -314,6 +316,7 @@ function InventoryContent() {
               <button type="button" onClick={() => { setShowForm(false); setError(''); }} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-700">Cancel</button>
             </div>
           </form>
+          </div>
         )}
 
         <section className="mb-4 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-2">
@@ -339,7 +342,6 @@ function InventoryContent() {
               <Boxes className="mx-auto h-10 w-10 text-slate-400" />
               <h2 className="mt-3 text-lg font-bold">{assets.length ? 'No matching assets' : 'No company assets recorded yet'}</h2>
               <p className="mt-1 text-sm text-slate-500">{assets.length ? 'Adjust your search or condition filter.' : 'Add machines and other company property to start tracking their value.'}</p>
-              {!assets.length && <button type="button" onClick={startNewAsset} className="mt-4 rounded-xl bg-red-600 px-4 py-2 font-semibold text-white">Add your first asset</button>}
             </div>
           ) : (
             <div className="overflow-x-auto">
