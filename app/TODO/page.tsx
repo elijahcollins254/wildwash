@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCheck, ListTodo, Search, Settings2 } from "lucide-react";
 import CategoryManager from "./CategoryManager";
-import TodoComposer from "./TodoComposer";
+import TodoComposer, { type NewTodoInput } from "./TodoComposer";
 import TodoList from "./TodoList";
 import {
   CATEGORY_COLORS,
@@ -36,6 +36,7 @@ export default function TodoPage() {
   const [search, setSearch] = useState("");
   const [manageCategories, setManageCategories] = useState(false);
   const [today, setToday] = useState("");
+  const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
 
   useEffect(() => {
     const updateToday = () => setToday(localDateString());
@@ -114,13 +115,7 @@ export default function TodoPage() {
       });
   }, [categories, categoryId, search, today, todos, view]);
 
-  function addTodo(input: {
-    title: string;
-    dueDate: string;
-    categoryId: string;
-    priority: Todo["priority"];
-    scope: TodoScope;
-  }) {
+  function addTodo(input: NewTodoInput) {
     if (!data || !data.categories.some((category) => category.id === input.categoryId)) return;
     const todo: Todo = {
       ...input,
@@ -133,6 +128,23 @@ export default function TodoPage() {
     setView(input.scope);
     setCategoryId("");
     setSearch("");
+  }
+
+  function updateTodo(todoId: string, input: NewTodoInput) {
+    if (!data || !data.categories.some((category) => category.id === input.categoryId)) return;
+    setData((current) => current && ({
+      ...current,
+      todos: current.todos.map((todo) => {
+        if (todo.id !== todoId) return todo;
+        const scopeChanged = todo.scope !== input.scope;
+        return {
+          ...todo,
+          ...input,
+          ...(scopeChanged ? { completed: false, completedOn: null } : {}),
+        };
+      }),
+    }));
+    setEditingTodo(null);
   }
 
   function toggleTodo(todo: Todo) {
@@ -157,6 +169,7 @@ export default function TodoPage() {
       ...current,
       todos: current.todos.filter((todo) => todo.id !== id),
     });
+    setEditingTodo((current) => current?.id === id ? null : current);
   }
 
   function addCategory(name: string) {
@@ -226,7 +239,15 @@ export default function TodoPage() {
           </p>
         )}
 
-        {loaded && data && <TodoComposer categories={categories} onAdd={addTodo} />}
+        {loaded && data && (
+          <TodoComposer
+            categories={categories}
+            editingTodo={editingTodo}
+            onAdd={addTodo}
+            onUpdate={updateTodo}
+            onCancelEdit={() => setEditingTodo(null)}
+          />
+        )}
 
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label="Task views" className="flex gap-1 overflow-x-auto">
@@ -344,6 +365,7 @@ export default function TodoPage() {
               completedView={view === "completed"}
               search={search}
               onToggle={toggleTodo}
+              onEdit={setEditingTodo}
               onDelete={deleteTodo}
             />
           )}

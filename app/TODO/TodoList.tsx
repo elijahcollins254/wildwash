@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Check, Circle, ClipboardList, Trash2 } from "lucide-react";
+import { CalendarDays, Check, Circle, ClipboardList, Pencil, Trash2 } from "lucide-react";
 import type { Priority, Todo, TodoCategory } from "./todoData";
 
 const priorityStyles: Record<Priority, string> = {
@@ -23,6 +23,7 @@ export default function TodoList({
   completedView,
   search,
   onToggle,
+  onEdit,
   onDelete,
 }: {
   todos: Todo[];
@@ -31,6 +32,7 @@ export default function TodoList({
   completedView: boolean;
   search: string;
   onToggle: (todo: Todo) => void;
+  onEdit: (todo: Todo) => void;
   onDelete: (id: string) => void;
 }) {
   if (todos.length === 0) {
@@ -104,6 +106,14 @@ export default function TodoList({
                 )}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => onEdit(todo)}
+              aria-label={`Edit ${todo.title}`}
+              className="rounded-lg p-2 text-slate-400 opacity-100 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+            >
+              <Pencil size={17} />
+            </button>
             <button
               type="button"
               onClick={() => onDelete(todo.id)}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { CalendarDays, Plus } from "lucide-react";
-import type { Priority, TodoCategory, TodoScope } from "./todoData";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CalendarDays, Plus, Save, X } from "lucide-react";
+import type { Priority, Todo, TodoCategory, TodoScope } from "./todoData";
 
 export type NewTodoInput = {
   title: string;
@@ -14,23 +14,54 @@ export type NewTodoInput = {
 
 export default function TodoComposer({
   categories,
+  editingTodo,
   onAdd,
+  onUpdate,
+  onCancelEdit,
 }: {
   categories: TodoCategory[];
+  editingTodo: Todo | null;
   onAdd: (input: NewTodoInput) => void;
+  onUpdate: (todoId: string, input: NewTodoInput) => void;
+  onCancelEdit: () => void;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "general");
   const [priority, setPriority] = useState<Priority>("Medium");
   const [scope, setScope] = useState<TodoScope>("daily");
 
+  useEffect(() => {
+    if (editingTodo) {
+      setTitle(editingTodo.title);
+      setDueDate(editingTodo.dueDate);
+      setCategoryId(editingTodo.categoryId);
+      setPriority(editingTodo.priority);
+      setScope(editingTodo.scope);
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("todo-title")?.focus();
+    } else {
+      setTitle("");
+      setDueDate("");
+      setCategoryId("general");
+      setPriority("Medium");
+      setScope("daily");
+    }
+  }, [editingTodo]);
+
+  useEffect(() => {
+    if (!categories.some((category) => category.id === categoryId)) {
+      setCategoryId(categories[0]?.id ?? "general");
+    }
+  }, [categories, categoryId]);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanTitle = title.trim();
     if (!cleanTitle) return;
 
-    onAdd({
+    const input: NewTodoInput = {
       title: cleanTitle,
       dueDate: scope === "long-term" ? dueDate : "",
       categoryId: categories.some((category) => category.id === categoryId)
@@ -38,19 +69,25 @@ export default function TodoComposer({
         : categories[0].id,
       priority,
       scope,
-    });
-    setTitle("");
-    setDueDate("");
-    setPriority("Medium");
+    };
+    if (editingTodo) {
+      onUpdate(editingTodo.id, input);
+    } else {
+      onAdd(input);
+      setTitle("");
+      setDueDate("");
+      setPriority("Medium");
+    }
   }
 
   return (
     <form
+      ref={formRef}
       onSubmit={submit}
       className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"
     >
       <label htmlFor="todo-title" className="mb-2 block text-sm font-semibold">
-        Add a task
+        {editingTodo ? "Edit task" : "Add a task"}
       </label>
       <div className="flex gap-2">
         <input
@@ -64,10 +101,12 @@ export default function TodoComposer({
         />
         <button
           type="submit"
+          aria-label={editingTodo ? "Save task changes" : "Add task"}
           className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2"
         >
-          <Plus size={18} />
-          <span className="hidden sm:inline">Add task</span>
+          {editingTodo ? <Save size={18} /> : <Plus size={18} />}
+          <span className="hidden sm:inline">{editingTodo ? "Save changes" : "Add task"}</span>
+          <span className="sm:hidden">{editingTodo ? "Save" : "Add"}</span>
         </button>
       </div>
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Task timeframe">
@@ -130,6 +169,16 @@ export default function TodoComposer({
           </select>
         </label>
       </div>
+      {editingTodo && (
+        <button
+          type="button"
+          onClick={onCancelEdit}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <X size={16} />
+          Cancel
+        </button>
+      )}
     </form>
   );
 }

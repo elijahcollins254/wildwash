@@ -44,7 +44,7 @@ export default function Footer() {
             <div className="flex flex-wrap justify-center gap-4">
               <Link href="/about" className="hover:underline">About</Link>
               <Link href="/contact" className="hover:underline">Contact</Link>
-              {isStaff && <Link href="/employee-handbook" className="hover:underline">Employee Handbook</Link>}
+              {isStaff && <Link href="/handbook" className="hover:underline">Handbook</Link>}
               <Link href="/terms-of-service" className="hover:underline">Terms of Service</Link>
               <Link href="/privacy" className="hover:underline">Privacy</Link>
               <Link href="/delete-account" className="hover:underline">Request data or account deletion</Link>
