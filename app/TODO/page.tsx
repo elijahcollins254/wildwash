@@ -1,172 +1,199 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCheck, ListTodo, Search, Settings2 } from "lucide-react";
+import CategoryManager from "./CategoryManager";
+import TodoComposer from "./TodoComposer";
+import TodoList from "./TodoList";
 import {
-  CalendarDays,
-  Check,
-  Circle,
-  ClipboardList,
-  Plus,
-  Search,
-  Trash2,
-} from "lucide-react";
+  CATEGORY_COLORS,
+  DEFAULT_CATEGORIES,
+  STORAGE_KEY,
+  emptyTodoData,
+  localDateString,
+  makeId,
+  parseTodoData,
+  type Todo,
+  type TodoData,
+  type TodoScope,
+} from "./todoData";
 
-const STORAGE_KEY = "wildwash-business-todos-v1";
+type TaskView = TodoScope | "completed";
 
-type Priority = "Low" | "Medium" | "High";
-type Category = "Operations" | "Customers" | "Finance" | "Marketing" | "Team" | "Other";
-type Filter = "All tasks" | "Today" | "Upcoming" | "Completed";
-
-type Todo = {
-  id: string;
-  title: string;
-  dueDate: string;
-  category: Category;
-  priority: Priority;
-  completed: boolean;
-  createdAt: number;
-};
-
-const categories: Category[] = ["Operations", "Customers", "Finance", "Marketing", "Team", "Other"];
-const filters: Filter[] = ["All tasks", "Today", "Upcoming", "Completed"];
-
-function isTodoList(value: unknown): value is Todo[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        typeof item.id === "string" &&
-        typeof item.title === "string" &&
-        typeof item.dueDate === "string" &&
-        categories.includes(item.category) &&
-        ["Low", "Medium", "High"].includes(item.priority) &&
-        typeof item.completed === "boolean" &&
-        typeof item.createdAt === "number",
-    )
-  );
-}
-
-function localDateString(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function formatDueDate(value: string) {
-  if (!value) return null;
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-const priorityStyles: Record<Priority, string> = {
-  Low: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  Medium: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-  High: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-};
+const taskViews: { id: TaskView; label: string }[] = [
+  { id: "daily", label: "Daily checklist" },
+  { id: "long-term", label: "Long-term" },
+  { id: "completed", label: "Completed" },
+];
 
 export default function TodoPage() {
-  const [todos, setTodos] = useState<Todo[]>([]);
+  const [data, setData] = useState<TodoData | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [filter, setFilter] = useState<Filter>("All tasks");
-  const [search, setSearch] = useState("");
-  const [title, setTitle] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [category, setCategory] = useState<Category>("Operations");
-  const [priority, setPriority] = useState<Priority>("Medium");
+  const [persistenceReady, setPersistenceReady] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [view, setView] = useState<TaskView>("daily");
+  const [categoryId, setCategoryId] = useState("");
+  const [search, setSearch] = useState("");
+  const [manageCategories, setManageCategories] = useState(false);
+  const [today, setToday] = useState("");
+
+  useEffect(() => {
+    const updateToday = () => setToday(localDateString());
+    updateToday();
+    const interval = window.setInterval(updateToday, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (!isTodoList(parsed)) {
-          throw new Error("Saved task data has an invalid format.");
-        }
-        setTodos(parsed);
-      }
+      setData(saved ? parseTodoData(saved) : emptyTodoData());
+      setPersistenceReady(true);
     } catch (error) {
       console.error("Unable to load saved business tasks.", error);
-      setStorageError("We couldn't load saved tasks from this browser.");
+      setStorageError("Saved tasks couldn't be read. Existing browser data has been left unchanged.");
     } finally {
       setLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !persistenceReady || !data) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      setStorageError("");
     } catch (error) {
       console.error("Unable to save business tasks.", error);
-      setStorageError("Tasks could not be saved in this browser. Check available storage.");
+      setStorageError("Tasks couldn't be saved in this browser. Check available storage.");
     }
-  }, [loaded, todos]);
+  }, [data, loaded, persistenceReady]);
 
-  const today = localDateString(new Date());
-  const openCount = todos.filter((todo) => !todo.completed).length;
-  const completedCount = todos.length - openCount;
+  const todos = data?.todos ?? [];
+  const categories = data?.categories ?? DEFAULT_CATEGORIES;
+  const dailyTodos = todos.filter((todo) => todo.scope === "daily");
+  const dailyDone = dailyTodos.filter((todo) => todo.completedOn === today).length;
+  const longTermOpen = todos.filter((todo) => todo.scope === "long-term" && !todo.completed).length;
+  const completedCount = todos.filter((todo) =>
+    todo.scope === "daily" ? todo.completedOn === today : todo.completed,
+  ).length;
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const todo of todos) {
+      if (todo.scope === "daily" ? todo.completedOn !== today : !todo.completed) {
+        counts[todo.categoryId] = (counts[todo.categoryId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [today, todos]);
 
   const visibleTodos = useMemo(() => {
     const query = search.trim().toLowerCase();
     return todos
       .filter((todo) => {
-        if (filter === "Completed") return todo.completed;
-        if (todo.completed) return false;
-        if (filter === "Today") return todo.dueDate === today;
-        if (filter === "Upcoming") return todo.dueDate > today;
+        const isCompleted = todo.scope === "daily"
+          ? todo.completedOn === today
+          : todo.completed;
+        if (view === "completed" ? !isCompleted : todo.scope !== view) return false;
+        if (view === "long-term" && isCompleted) return false;
+        if (categoryId && todo.categoryId !== categoryId) return false;
+        if (query) {
+          const category = categories.find((item) => item.id === todo.categoryId);
+          const searchable = `${todo.title} ${category?.name ?? ""} ${todo.priority}`.toLowerCase();
+          if (!searchable.includes(query)) return false;
+        }
         return true;
       })
-      .filter((todo) =>
-        query
-          ? `${todo.title} ${todo.category} ${todo.priority}`.toLowerCase().includes(query)
-          : true,
-      )
       .sort((a, b) => {
-        if (filter === "Completed") return b.createdAt - a.createdAt;
+        if (view === "completed") return b.createdAt - a.createdAt;
+        if (view === "daily") return b.createdAt - a.createdAt;
         if (!a.dueDate && !b.dueDate) return b.createdAt - a.createdAt;
         if (!a.dueDate) return 1;
         if (!b.dueDate) return -1;
         return a.dueDate.localeCompare(b.dueDate) || b.createdAt - a.createdAt;
       });
-  }, [filter, search, today, todos]);
+  }, [categories, categoryId, search, today, todos, view]);
 
-  function addTodo(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanTitle = title.trim();
-    if (!cleanTitle) return;
-
-    setTodos((current) => [
-      {
-        id: crypto.randomUUID(),
-        title: cleanTitle,
-        dueDate,
-        category,
-        priority,
-        completed: false,
-        createdAt: Date.now(),
-      },
-      ...current,
-    ]);
-    setTitle("");
-    setDueDate("");
-    setCategory("Operations");
-    setPriority("Medium");
+  function addTodo(input: {
+    title: string;
+    dueDate: string;
+    categoryId: string;
+    priority: Todo["priority"];
+    scope: TodoScope;
+  }) {
+    if (!data || !data.categories.some((category) => category.id === input.categoryId)) return;
+    const todo: Todo = {
+      ...input,
+      id: makeId(),
+      completed: false,
+      completedOn: null,
+      createdAt: Date.now(),
+    };
+    setData((current) => current && { ...current, todos: [todo, ...current.todos] });
+    setView(input.scope);
+    setCategoryId("");
+    setSearch("");
   }
 
-  function toggleTodo(id: string) {
-    setTodos((current) =>
-      current.map((todo) => (todo.id === id ? { ...todo, completed: !todo.completed } : todo)),
-    );
+  function toggleTodo(todo: Todo) {
+    setData((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        todos: current.todos.map((item) => {
+          if (item.id !== todo.id) return item;
+          if (item.scope === "daily") {
+            return { ...item, completedOn: item.completedOn === today ? null : today };
+          }
+          const completed = !item.completed;
+          return { ...item, completed, completedOn: completed ? today : null };
+        }),
+      };
+    });
   }
 
   function deleteTodo(id: string) {
-    setTodos((current) => current.filter((todo) => todo.id !== id));
+    setData((current) => current && {
+      ...current,
+      todos: current.todos.filter((todo) => todo.id !== id),
+    });
   }
+
+  function addCategory(name: string) {
+    const cleanName = name.trim();
+    if (!cleanName) return "Enter a category name.";
+    if (data?.categories.some((category) => category.name.toLowerCase() === cleanName.toLowerCase())) {
+      return "A category with that name already exists.";
+    }
+    if (!data) return "Categories are still loading.";
+    const category = {
+      id: makeId(),
+      name: cleanName,
+      color: CATEGORY_COLORS[data.categories.length % CATEGORY_COLORS.length],
+    };
+    setData((current) => current && {
+      ...current,
+      categories: [...current.categories, category],
+    });
+    return null;
+  }
+
+  function removeCategory(id: string) {
+    if (!data || id === "general") return;
+    const general = data.categories.find((category) => category.id === "general")
+      ?? DEFAULT_CATEGORIES[0];
+    setData((current) => current && {
+      categories: current.categories.filter((category) => category.id !== id),
+      todos: current.todos.map((todo) =>
+        todo.categoryId === id ? { ...todo, categoryId: general.id } : todo,
+      ),
+    });
+    if (categoryId === id) setCategoryId("");
+  }
+
+  const selectedCategory = categories.find((category) => category.id === categoryId);
+  const activeView = taskViews.find((item) => item.id === view);
+  const viewTitle = selectedCategory?.name ?? activeView?.label ?? "Tasks";
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:px-6 sm:py-12">
@@ -178,83 +205,20 @@ export default function TodoPage() {
             </p>
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Your tasks</h1>
             <p className="mt-2 text-slate-600 dark:text-slate-400">
-              Keep the important things moving, one task at a time.
+              Keep daily routines and bigger business goals moving.
             </p>
           </div>
           <div className="flex gap-3">
             <div className="rounded-2xl border border-slate-200 bg-white px-5 py-3 dark:border-slate-800 dark:bg-slate-900">
-              <span className="block text-2xl font-bold">{openCount}</span>
-              <span className="text-xs text-slate-500">To do</span>
+              <span className="block text-2xl font-bold">{dailyDone}/{dailyTodos.length}</span>
+              <span className="text-xs text-slate-500">Daily done</span>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white px-5 py-3 dark:border-slate-800 dark:bg-slate-900">
-              <span className="block text-2xl font-bold">{completedCount}</span>
-              <span className="text-xs text-slate-500">Done</span>
+              <span className="block text-2xl font-bold">{longTermOpen}</span>
+              <span className="text-xs text-slate-500">Long-term open</span>
             </div>
           </div>
         </header>
-
-        <form
-          onSubmit={addTodo}
-          className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"
-        >
-          <label htmlFor="todo-title" className="mb-2 block text-sm font-semibold">
-            Add a task
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="todo-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="What needs to be taken care of?"
-              maxLength={180}
-              required
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-red-400 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
-            />
-            <button
-              type="submit"
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2"
-            >
-              <Plus size={18} />
-              <span className="hidden sm:inline">Add task</span>
-            </button>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <label className="text-xs font-medium text-slate-500">
-              Due date
-              <span className="relative mt-1 block">
-                <CalendarDays size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(event) => setDueDate(event.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </span>
-            </label>
-            <label className="text-xs font-medium text-slate-500">
-              Area
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value as Category)}
-                className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              >
-                {categories.map((item) => <option key={item}>{item}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-medium text-slate-500">
-              Priority
-              <select
-                value={priority}
-                onChange={(event) => setPriority(event.target.value as Priority)}
-                className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              >
-                <option>Low</option>
-                <option>Medium</option>
-                <option>High</option>
-              </select>
-            </label>
-          </div>
-        </form>
 
         {storageError && (
           <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
@@ -262,100 +226,130 @@ export default function TodoPage() {
           </p>
         )}
 
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-col gap-4 border-b border-slate-100 p-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <nav aria-label="Task filters" className="flex gap-1 overflow-x-auto">
-              {filters.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => setFilter(item)}
-                  aria-pressed={filter === item}
-                  className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    filter === item
-                      ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-                      : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  {item}
-                  {item === "All tasks" && <span className="ml-1.5 text-xs opacity-70">{openCount}</span>}
-                </button>
-              ))}
-            </nav>
-            <label className="relative block sm:w-56">
+        {loaded && data && <TodoComposer categories={categories} onAdd={addTodo} />}
+
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <nav aria-label="Task views" className="flex gap-1 overflow-x-auto">
+            {taskViews.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setView(item.id)}
+                aria-pressed={view === item.id}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  view === item.id
+                    ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
+                    : "text-slate-500 hover:bg-white dark:hover:bg-slate-900"
+                }`}
+              >
+                {item.id === "completed" ? <CheckCheck size={16} /> : <ListTodo size={16} />}
+                {item.label}
+                {item.id === "daily" && <span className="text-xs opacity-70">{dailyTodos.length}</span>}
+                {item.id === "long-term" && <span className="text-xs opacity-70">{longTermOpen}</span>}
+                {item.id === "completed" && <span className="text-xs opacity-70">{completedCount}</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="flex gap-2">
+            <label className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search tasks"
                 aria-label="Search tasks"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none focus:border-red-400 dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-red-400 dark:border-slate-700 dark:bg-slate-900"
               />
             </label>
+            <button
+              type="button"
+              onClick={() => setManageCategories((open) => !open)}
+              aria-expanded={manageCategories}
+              aria-controls="todo-category-manager"
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Settings2 size={16} />
+              <span className="hidden sm:inline">Areas</span>
+            </button>
           </div>
+        </div>
 
-          {visibleTodos.length > 0 ? (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {visibleTodos.map((todo) => (
-                <li key={todo.id} className="group flex items-center gap-3 px-4 py-4 sm:px-5">
-                  <button
-                    type="button"
-                    onClick={() => toggleTodo(todo.id)}
-                    aria-label={todo.completed ? `Mark ${todo.title} incomplete` : `Complete ${todo.title}`}
-                    className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border transition ${
-                      todo.completed
-                        ? "border-emerald-500 bg-emerald-500 text-white"
-                        : "border-slate-300 text-transparent hover:border-red-500 dark:border-slate-600"
-                    }`}
-                  >
-                    {todo.completed ? <Check size={14} strokeWidth={3} /> : <Circle size={12} />}
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className={`truncate text-sm font-medium ${todo.completed ? "text-slate-400 line-through" : ""}`}>
-                      {todo.title}
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        {todo.category}
-                      </span>
-                      <span className={`rounded-md px-2 py-1 ${priorityStyles[todo.priority]}`}>
-                        {todo.priority}
-                      </span>
-                      {formatDueDate(todo.dueDate) && (
-                        <span className={`inline-flex items-center gap-1 ${todo.dueDate < today && !todo.completed ? "text-red-600" : "text-slate-500"}`}>
-                          <CalendarDays size={13} />
-                          {todo.dueDate === today ? "Today" : formatDueDate(todo.dueDate)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteTodo(todo.id)}
-                    aria-label={`Delete ${todo.title}`}
-                    className="rounded-lg p-2 text-slate-400 opacity-100 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="px-6 py-14 text-center">
-              <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-                <ClipboardList size={23} />
-              </span>
-              <h2 className="mt-4 font-semibold">
-                {search ? "No matching tasks" : filter === "Completed" ? "Nothing completed yet" : "You're all caught up"}
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                {search ? "Try another search." : "Add a task above whenever something needs your attention."}
+        {manageCategories && loaded && data && (
+          <div id="todo-category-manager">
+            <CategoryManager
+              categories={categories}
+              taskCounts={categoryCounts}
+              onAdd={addCategory}
+              onRemove={removeCategory}
+            />
+          </div>
+        )}
+
+        <nav aria-label="Filter by business area" className="mb-4 flex gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setCategoryId("")}
+            aria-pressed={!categoryId}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium ${
+              !categoryId
+                ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+                : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            }`}
+          >
+            All areas
+          </button>
+          {categories.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              onClick={() => setCategoryId(category.id)}
+              aria-pressed={categoryId === category.id}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium ${
+                categoryId === category.id
+                  ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+                  : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              {category.name}
+              <span className="ml-1.5 opacity-60">{categoryCounts[category.id] ?? 0}</span>
+            </button>
+          ))}
+        </nav>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5 dark:border-slate-800 sm:px-5">
+            <div>
+              <h2 className="text-sm font-bold">{viewTitle}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {view === "daily"
+                  ? "Daily checklist progress starts fresh each day."
+                  : view === "long-term"
+                    ? "Ongoing projects, plans, and goals."
+                    : "Tasks marked complete."}
               </p>
             </div>
+            <span className="text-sm text-slate-400">{visibleTodos.length}</span>
+          </div>
+          {!loaded ? (
+            <p role="status" className="px-5 py-12 text-center text-sm text-slate-500">Loading saved tasks…</p>
+          ) : !data ? (
+            <p role="status" className="px-5 py-12 text-center text-sm text-slate-500">
+              Tasks are unavailable because saved data could not be loaded.
+            </p>
+          ) : (
+            <TodoList
+              todos={visibleTodos}
+              categories={categories}
+              today={today}
+              completedView={view === "completed"}
+              search={search}
+              onToggle={toggleTodo}
+              onDelete={deleteTodo}
+            />
           )}
         </section>
         <p className="mt-4 text-center text-xs text-slate-500">
-          Your task list is saved in this browser on this device.
+          Daily checklists repeat automatically and save your completion for today. Tasks are saved in this browser on this device.
         </p>
       </div>
     </div>
