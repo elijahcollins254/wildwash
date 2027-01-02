@@ -301,12 +301,18 @@ function getScheduledOrderSearchText(
     ...order.assigned_staff.map((id) => staffOptions.find((staff) => staff.id === id)?.name ?? ''),
     ...order.assigned_teams.map((id) => teams.find((team) => team.id === id)?.name ?? ''),
   ];
-  return [...getSearchableValues(order), ...assignmentNames, statusText, formatDate(fromDateKey(order.date), {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  })].join(' ').toLocaleLowerCase();
+  return [
+    ...getSearchableValues(order),
+    `Order ID ${order.order_code} ${order.id}`,
+    ...assignmentNames,
+    statusText,
+    formatDate(fromDateKey(order.date), {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }),
+  ].join(' ').toLocaleLowerCase();
 }
 
 function ScheduleCalendar() {
@@ -862,7 +868,7 @@ function ScheduleCalendar() {
                   openSearchResult(searchResults[0]);
                 }
               }}
-              placeholder="Search service, customer, phone, location, reference, date…"
+              placeholder="Search order ID, service, customer, phone, location, reference, date…"
               autoComplete="off"
               aria-expanded={searchOpen}
               aria-controls="schedule-order-search-results"
@@ -922,6 +928,9 @@ function ScheduleCalendar() {
                             <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
                               {order.title}
                             </span>
+                            <span className="mt-0.5 block text-xs font-medium text-red-600 dark:text-red-400">
+                              Order ID: {order.order_code || order.id}
+                            </span>
                             <span className="mt-0.5 block truncate text-xs text-slate-600 dark:text-slate-300">
                               {order.customer || 'Customer not named'}
                               {order.reference ? ` · Ref: ${order.reference}` : ''}
@@ -964,7 +973,7 @@ function ScheduleCalendar() {
                 </ul>
               )}
               <p className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                Search includes order/service details, customer, phone, location, reference, date, reminders, and feedback. Select a result to open that day.
+                Search includes order ID, service details, customer, phone, location, reference, date, reminders, and feedback. Select a result to open that day.
               </p>
             </section>
           )}
@@ -1627,6 +1636,9 @@ function ScheduleCalendar() {
                             <h3 className={`truncate font-semibold ${order.completed ? 'text-slate-500 line-through dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                               {order.title}
                             </h3>
+                            <p className="mt-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+                              Order ID: {order.order_code || order.id}
+                            </p>
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                               <span className="inline-flex items-center gap-1">
                                 <Clock3 className="h-3.5 w-3.5" />
