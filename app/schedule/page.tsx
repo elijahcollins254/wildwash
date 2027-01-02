@@ -32,7 +32,7 @@ type ScheduledOrder = {
   order_code: string;
   title: string;
   customer: string;
-  source: OrderSource | '';
+  source: string;
   phone: string;
   building: string;
   street: string;
@@ -88,6 +88,11 @@ type ScheduleTeam = {
   member_details: StaffOption[];
 };
 
+type ScheduleSource = {
+  id: number;
+  name: string;
+};
+
 type ScheduleMessageTemplate = {
   id: number;
   name: string;
@@ -107,7 +112,6 @@ const ORDER_SOURCE_OPTIONS = [
   { value: 'poster', label: 'Poster' },
   { value: 'referral', label: 'Referral' },
 ] as const;
-type OrderSource = (typeof ORDER_SOURCE_OPTIONS)[number]['value'];
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const REMINDER_LEAD_OPTIONS = [
@@ -139,6 +143,12 @@ function isScheduleTeam(value: unknown): value is ScheduleTeam {
     && team.members.every((id) => typeof id === 'number')
     && Array.isArray(team.member_details)
     && team.member_details.every(isStaffOption);
+}
+
+function isScheduleSource(value: unknown): value is ScheduleSource {
+  if (!value || typeof value !== 'object') return false;
+  const source = value as Record<string, unknown>;
+  return typeof source.id === 'number' && typeof source.name === 'string';
 }
 
 function isScheduleMessageTemplate(value: unknown): value is ScheduleMessageTemplate {
@@ -174,7 +184,6 @@ function isScheduledOrder(value: unknown): value is ScheduledOrder {
     typeof order.title === 'string' &&
     typeof order.customer === 'string' &&
     typeof order.source === 'string' &&
-    (order.source === '' || ORDER_SOURCE_OPTIONS.some((option) => option.value === order.source)) &&
     typeof order.phone === 'string' &&
     typeof order.building === 'string' &&
     typeof order.street === 'string' &&
@@ -319,6 +328,10 @@ function ScheduleCalendar() {
   const [orders, setOrders] = useState<ScheduledOrder[]>([]);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [teams, setTeams] = useState<ScheduleTeam[]>([]);
+  const [scheduleSources, setScheduleSources] = useState<ScheduleSource[]>([]);
+  const [newSourceName, setNewSourceName] = useState('');
+  const [showSourceCreator, setShowSourceCreator] = useState(false);
+  const [creatingSource, setCreatingSource] = useState(false);
   const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>([]);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [serviceToAddId, setServiceToAddId] = useState('');
@@ -423,9 +436,10 @@ function ScheduleCalendar() {
       client.get('/orders/scheduled/'),
       client.get('/orders/scheduled/assignees/'),
       client.get('/orders/scheduled/teams/'),
+      client.get('/orders/scheduled/sources/'),
       client.get('/orders/scheduled/message-templates/'),
     ])
-      .then(([payload, staffPayload, teamPayload, templatesPayload]: [unknown, unknown, unknown, unknown]) => {
+      .then(([payload, staffPayload, teamPayload, sourcesPayload, templatesPayload]: [unknown, unknown, unknown, unknown, unknown]) => {
         if (!Array.isArray(payload) || !payload.every(isScheduledOrder)) {
           throw new Error('The schedule API returned an invalid response.');
         }
@@ -434,6 +448,8 @@ function ScheduleCalendar() {
           || !staffPayload.every(isStaffOption)
           || !Array.isArray(teamPayload)
           || !teamPayload.every(isScheduleTeam)
+          || !Array.isArray(sourcesPayload)
+          || !sourcesPayload.every(isScheduleSource)
           || !Array.isArray(templatesPayload)
           || !templatesPayload.every(isScheduleMessageTemplate)
         ) {
@@ -444,6 +460,7 @@ function ScheduleCalendar() {
         setOrders(payload.map(normalizeScheduledOrder));
         setStaffOptions(staffPayload);
         setTeams(teamPayload);
+        setScheduleSources(sourcesPayload);
         setMessageTemplates(templatesPayload);
         setSelectedDate(today);
         setVisibleMonth(fromDateKey(today));
@@ -589,9 +606,34 @@ function ScheduleCalendar() {
     setShowForm(true);
   }
 
+  async function createScheduleSource() {
+    const name = newSourceName.trim();
+    if (!name || creatingSource || saving) return;
+
+    setCreatingSource(true);
+    setError('');
+    try {
+      const payload = await client.post('/orders/scheduled/sources/', { name }) as unknown;
+      if (!isScheduleSource(payload)) {
+        throw new Error('The schedule source API returned an invalid source.');
+      }
+      setScheduleSources((current) =>
+        [...current, payload].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setForm((current) => ({ ...current, source: payload.name }));
+      setNewSourceName('');
+      setShowSourceCreator(false);
+    } catch (createError) {
+      console.error('Unable to create a schedule source.', createError);
+      setError(createError instanceof Error ? createError.message : 'Unable to create the source.');
+    } finally {
+      setCreatingSource(false);
+    }
+  }
+
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (scheduleLoading || saving) return;
+    if (scheduleLoading || saving || creatingSource) return;
 
     setSaving(true);
     setError('');
@@ -1140,19 +1182,65 @@ function ScheduleCalendar() {
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 dark:border-slate-700 dark:bg-slate-950 dark:focus:ring-red-950"
                   />
                 </label>
-                <label>
-                  <span className="mb-1.5 block text-sm font-medium">Source</span>
-                  <select
-                    value={form.source}
-                    onChange={(event) => setForm({ ...form, source: event.target.value as OrderSource | '' })}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
-                  >
-                    <option value="">Select source</option>
-                    {ORDER_SOURCE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
+                <div>
+                  <label htmlFor="scheduled-order-source" className="mb-1.5 block text-sm font-medium">Source</label>
+                  <div className="flex items-start gap-2">
+                    <select
+                      id="scheduled-order-source"
+                      value={form.source}
+                      onChange={(event) => setForm({ ...form, source: event.target.value })}
+                      className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      <option value="">Select source</option>
+                      {ORDER_SOURCE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                      {scheduleSources.map((source) => (
+                        <option key={source.id} value={source.name}>{source.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      aria-expanded={showSourceCreator}
+                      onClick={() => {
+                        setShowSourceCreator((current) => !current);
+                        setNewSourceName('');
+                        setError('');
+                      }}
+                      className="shrink-0 rounded-xl border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                    >
+                      <Plus className="mr-1 inline h-4 w-4" />
+                      Add
+                    </button>
+                  </div>
+                  {showSourceCreator && (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        aria-label="Custom source name"
+                        autoComplete="off"
+                        maxLength={100}
+                        value={newSourceName}
+                        onChange={(event) => setNewSourceName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            void createScheduleSource();
+                          }
+                        }}
+                        placeholder="New source name"
+                        className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 dark:border-slate-700 dark:bg-slate-950"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void createScheduleSource()}
+                        disabled={!newSourceName.trim() || creatingSource || saving}
+                        className="shrink-0 rounded-xl bg-red-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {creatingSource ? 'Saving…' : 'Save'}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
               <label>
                 <span className="mb-1.5 block text-sm font-medium">Phone</span>
@@ -1424,7 +1512,7 @@ function ScheduleCalendar() {
                   {deletingOrder ? 'Deleting…' : 'Delete order'}
                 </button>
               )}
-              <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-60">
+              <button type="submit" disabled={saving || creatingSource} className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-wait disabled:opacity-60">
                 {editingOrderId === null ? <Plus className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
                 {saving ? 'Saving…' : editingOrderId === null ? 'Save order' : 'Save changes'}
               </button>
@@ -1647,7 +1735,7 @@ function ScheduleCalendar() {
                               {(order.customer || order.source) && (
                                 <span>
                                   {order.customer || 'Customer not named'}
-                                  {order.source && ` · ${ORDER_SOURCE_OPTIONS.find((option) => option.value === order.source)?.label}`}
+                                  {order.source && ` · ${ORDER_SOURCE_OPTIONS.find((option) => option.value === order.source)?.label ?? order.source}`}
                                 </span>
                               )}
                               {order.phone && (
