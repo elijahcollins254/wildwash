@@ -9,6 +9,7 @@ import {
   CalendarDays,
   CalendarPlus,
   Check,
+  ListTodo,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -812,6 +813,13 @@ function ScheduleCalendar() {
           >
             <MessageSquareText className="h-4 w-4" />
             SMS templates
+          </Link>
+          <Link
+            href="/TODO"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <ListTodo className="h-4 w-4" />
+            Business tasks
           </Link>
         </div>
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
