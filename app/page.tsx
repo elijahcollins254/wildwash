@@ -771,7 +771,7 @@ export default function HomePage() {
 
         {/* Services grid */}
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+          <div className="grid grid-cols-2 gap-1 md:grid-cols-3 lg:grid-cols-4">
             {[...Array(8)].map((_, i) => (
               <div
                 key={i}
@@ -794,14 +794,14 @@ export default function HomePage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-1 md:grid-cols-3 lg:grid-cols-4">
               {filteredServices
                 .slice(0, hasActiveFilters ? filteredServices.length : serviceColumns)
                 .map(renderServiceCard)}
               {!hasActiveFilters && promoAndOffers}
             </div>
             {!hasActiveFilters && filteredServices.length > serviceColumns && (
-              <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+              <div className="mt-4 grid grid-cols-2 gap-1 md:grid-cols-3 lg:grid-cols-4">
                 {filteredServices.slice(serviceColumns).map(renderServiceCard)}
               </div>
             )}
